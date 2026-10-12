@@ -99,7 +99,8 @@ function frame(now){
     $('level-value').textContent=source==='idle'?'— dB':features.rms>.0001?`${Math.round(20*Math.log10(features.rms))} dB`:'−∞ dB';
     const listening=source==='mic';$('listening-dot').parentElement.classList.toggle('active',source!=='idle');
     $('listening-status').textContent=starting?'Waiting for microphone…':listening?(state.level>.02?'Listening to your playing':'Listening · waiting for sound'):source==='demo'?'Demo is playing':state.everPlayed?'Session resting':'Ready when you are';
-    $('stage-live').classList.toggle('active',source!=='idle');$('stage-live').innerHTML=`<span></span>${source==='mic'?'LISTENING':source==='demo'?'DEMO · '+Math.floor(demoTime).toString().padStart(2,'0')+'/60':'PREVIEW'}`;
+    const expanded=!!document.fullscreenElement||$('performance').classList.contains('theater-mode');
+    $('stage-live').classList.toggle('active',source!=='idle');$('stage-live').innerHTML=`<span></span>${source==='mic'?'LISTENING'+(expanded?' · '+$('level-value').textContent:''):source==='demo'?'DEMO · '+Math.floor(demoTime).toString().padStart(2,'0')+'/60':'PREVIEW'}`;
     $('demo-progress').firstElementChild.style.width=`${demoTime/60*100}%`;updateWorld();recording?.updateTimer();
     $('assets-status').textContent=source!=='idle'&&renderer.fps?`All four worlds ready · ${renderer.fps} fps`:'All four worlds ready';
   }

@@ -13,6 +13,7 @@ export class Recorder {
     for(const button of document.querySelectorAll('[data-ratio]'))button.addEventListener('click',()=>{
       if(this.active||this.stopping)return;this.ratio=button.dataset.ratio;
       for(const choice of document.querySelectorAll('[data-ratio]'))choice.setAttribute('aria-pressed',String(choice===button));
+      this.updateFormat();
     });
     $('record-button').addEventListener('click',()=>this.active?this.stop():this.start());
     this.updateFormat();
