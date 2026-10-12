@@ -1,0 +1,11 @@
+import { mkdir, readFile, readdir, writeFile, rm } from 'node:fs/promises';
+await rm('dist', { recursive: true, force: true });
+await mkdir('dist/server', { recursive: true });
+await mkdir('dist/.openai', { recursive: true });
+const assets={'/index.html':{type:'text/html',body:await readFile('index.html','utf8')}};
+for(const file of await readdir('src'))if(/\.(css|js)$/.test(file))assets['/src/'+file]={type:file.endsWith('.css')?'text/css':'text/javascript',body:await readFile('src/'+file,'utf8')};
+assets['/artwork-pack.json']={type:'application/json',body:await readFile('public/artwork-pack.json','utf8')};
+const api=await readFile('server/artwork-api.js','utf8'),worker=await readFile('worker/index.js','utf8');
+await writeFile('dist/server/index.js',api+'\n'+worker+'\nconst EMBEDDED_ASSETS='+JSON.stringify(assets)+';\nexport default createWorker(handleArtworkRequest,EMBEDDED_ASSETS);\n');
+await writeFile('dist/.openai/hosting.json',await readFile('.openai/hosting.json','utf8'));
+console.log('Built Formant → dist/server/index.js (frontend + secure artwork API)');

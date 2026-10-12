@@ -1,0 +1,78 @@
+# Formant — Music-reactive visual worlds
+
+A browser instrument for live guitar through an amp, captured by your MacBook microphone. Prepared scenery, local audio analysis, layered canvas animation, slow world crossfades, and local recording.
+
+## Run locally
+
+Requires Node.js 22+ (Node 24 was found on this Mac). No npm dependencies.
+
+```sh
+npm run dev
+```
+
+Open http://localhost:5173 in Chrome. Choose **Explore the demo** for a 60-second quiet-to-heavy performance, or **Start microphone** and allow input access. Play through an amp near the MacBook and adjust sensitivity so gentle notes register. Avoid speech processing: echo cancellation, noise suppression and automatic gain are requested off. Audio is never connected to your speakers, preventing feedback.
+
+## Prepare actual AI artwork
+
+The first four landscape worlds have been generated with the approved OpenAI API budget and bundled with the app. The original PNG pack is in `artwork/first-pack.json`; optimized display copies are in `public/artwork-pack.json`. Prepared procedural studies remain as a clearly labeled fallback. The **Prepare AI artwork** panel uses the OpenAI Images API to generate four coherent painterly landscapes. Generation is separate from live rendering and never runs automatically.
+
+1. Create an OpenAI API key with access to GPT Image 2 and API billing enabled. An Anthropic key cannot call the OpenAI API.
+2. Copy `.env.example` to `.env`, put your key in `OPENAI_API_KEY`, and restart `npm run dev`. Do not put keys in browser code or commit `.env`.
+3. Open **Prepare AI artwork**, choose landscape or portrait and medium or high quality, optionally add artistic direction, review the estimate, and click **Generate 4 worlds**.
+4. Each image is saved as it finishes. Generation stops on errors without automatically repeating a paid request. A cancel action skips remaining images after the current request finishes.
+5. Images persist in IndexedDB in the same browser/origin. Download an artwork pack for backup or import it on another device. Portrait artwork can be generated independently. Until that pack is prepared, landscape AI artwork is reframed around a deliberate focal point for each world; the recording panel identifies this fallback.
+
+Model: `gpt-image-2`. Requests are one image at a time, medium/high quality, PNG, 1536 × 1024 landscape or 1024 × 1536 portrait. Images are layered with a feathered foreground, lighting, particles, drift, auroras, smoke/sparks or rain. The API key is read only on the server. The browser sends scene/style text only; no audio, spectral data or microphone capture reaches the generation server.
+
+Pricing checked October 11, 2026: medium output is approximately US$0.041 per image (four: US$0.164); high output is approximately US$0.165 per image (four: US$0.660), **plus prompt tokens**. Generating both formats doubles the image count. These are estimates, not a billing cap. Check current OpenAI pricing and your project limits before generating.
+
+Official references:
+- https://developers.openai.com/api/docs/guides/image-generation
+- https://developers.openai.com/api/reference/resources/images/methods/generate
+- https://developers.openai.com/api/docs/models/gpt-image-2
+
+The owner-private hosted build supports the same `OPENAI_API_KEY` server secret. Configure it through the OpenAI Developers plugin and Sites secret tools; no key is included in a deployment. Without a connected key, the studio and demo work, while paid generation remains disabled.
+
+## Musical behavior
+
+The Web Audio analyser extracts RMS intensity, frequency distribution, spectral centroid (brightness), and positive spectral flux (note/strum activity) from a 2048-sample window. This is feature-driven atmosphere, not song or mood recognition.
+
+Immediate lighting and particles respond over roughly 45–240 ms. Intensity and brightness smooth over 2.5–2.8 seconds. Automatic world changes need a stable candidate for 3.2 seconds, a minimum 11-second dwell, and a 4.5-second crossfade. Strong sustained levels favor the industrial storm, brighter passages the cosmos, moderate rhythmic activity the city, and softer passages the forest.
+
+Selecting a world locks it until automatic mode is explicitly enabled. A new manual choice during a crossfade is queued to preserve continuity. Silence fades toward darkness over several seconds; resumed sound restores the scene smoothly. These starting thresholds need tuning with your actual guitar, amp volume, room and microphone.
+
+## Performance controls and recording
+
+- **F**: toggle fullscreen. **H**: hide/reveal overlays. **Esc**: leave fullscreen.
+- Fullscreen includes microphone, demo, automatic mode, world selection and sensitivity controls.
+- **Capture a performance** combines a 30 fps target canvas stream and cloned microphone audio tracks in a browser MediaRecorder. Landscape is 1280 × 720; portrait is 720 × 1280 with its own prepared composition or a world-specific reframing of landscape AI artwork.
+- Codec support is detected at runtime: WebM VP9/Opus, VP8/Opus, then WebM. The selected format is shown before recording.
+- Start, stop, preview and download are local. Demo exports are explicitly visual only. Microphone exports contain room audio, using the media clock shared by MediaRecorder.
+- Stopping/disconnecting the microphone finishes a recording. Audio-source changes are blocked during a recording. A 256 MB capture buffer limit prevents unbounded memory growth.
+
+The footer reports observed rendering FPS. This is a runtime measurement, not a guarantee. Test quiet notes, heavy strums, silence, sustained transitions and audio/video sync on the actual MacBook with your amp before a performance.
+
+## Commands and structure
+
+```sh
+npm run build  # embeds frontend and secure API in the Sites Worker
+npm test       # fault-focused tests of the existing implementation
+```
+
+- `src/engine.js`: audio feature extraction and smoothed world state
+- `src/audio.js`: microphone permission and stream lifecycle
+- `src/artwork.js`: deterministic prepared procedural studies
+- `src/artwork-library.js`: AI preparation, image cache, pack import/export
+- `src/renderer.js`: layered canvas scenes and audio-reactive accents
+- `src/recording.js`: MediaRecorder lifecycle and local export
+- `server/artwork-api.js`: shared server-only OpenAI Images API handler
+- `scripts/server.mjs`: localhost server with an allowlist of public files
+- `worker/index.js`: private hosted runtime
+
+No accounts, payments, public sharing, webcam compositing, song identification, uploaded-track analysis or continuous AI video generation are implemented.
+
+## Validation on this Mac
+
+The 60-second demo traversed forest → city → storm → cosmos and faded to rest. Landscape and portrait WebM previews decoded at 1280 × 720 and 720 × 1280. Chrome reported around 104–120 fps in warmed-up desktop demo playback; this varies with viewport, recording and browser load. All four real OpenAI generation requests succeeded, reporting 5488 image-output tokens and 527 text-input tokens in total, consistent with an approximately US$0.17 pack estimate. No automatic generation retry was used.
+
+23 existing-code fault tests passed. Microphone permission denial and cancellation are verified in lifecycle tests; live amp capture, perceived guitar latency and audio/video sync still need a physical guitar test. Fullscreen controls are implemented with a viewport-filling fallback for embedded browsers that reject native fullscreen. Native browser fullscreen still needs confirmation from a normal user click in Chrome.

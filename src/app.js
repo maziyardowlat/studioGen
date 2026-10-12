@@ -1,0 +1,109 @@
+import { WORLDS, VisualState, demoFeatures, emptyFeatures, clamp } from './engine.js';
+import { Microphone, microphoneError } from './audio.js';
+import { prepareAllArtwork, thumbnail } from './artwork.js';
+import { Renderer } from './renderer.js';
+import { Recorder } from './recording.js';
+import { ArtworkLibrary } from './artwork-library.js';
+
+const $=id=>document.getElementById(id);
+const state=new VisualState(),mic=new Microphone();
+let source='idle',sensitivity=1,demoTime=0,renderer,recording,library,ready=false,starting=false;
+const meter=$('level-meter');for(let i=0;i<30;i++)meter.appendChild(document.createElement('i'));
+const cards=new Map();
+for(let i=0;i<WORLDS.length;i++){
+  const world=WORLDS[i],button=document.createElement('button');button.className='world-card';button.dataset.world=world.id;button.setAttribute('aria-label',`Select ${world.name} and lock this world`);button.setAttribute('aria-pressed',String(i===0));
+  button.innerHTML=`<img alt="" /><span class="card-gradient"></span><span class="world-number">0${i+1}</span><span class="selected-indicator" aria-hidden="true">✓</span><div class="world-info"><div><h3>${world.name}</h3><p>${world.subtitle}</p></div><span class="world-arrow" aria-hidden="true">↗</span></div>`;
+  button.addEventListener('click',()=>{state.selectWorld(world.id);updateControls();});$('world-grid').appendChild(button);cards.set(world.id,button);
+}
+
+async function startMic(){
+  if(starting||!ready||library?.generating)return;
+  if(source==='mic'){if(recording?.active)recording.stop();source='idle';updateControls();await mic.stop();return;}
+  if(recording?.active){showError('Stop your recording before changing the audio source.');return;}
+  starting=true;$('input-error').hidden=true;updateControls();
+  try{
+    const success=await mic.start();
+    if(success){source='mic';demoTime=0;const track=mic.stream.getAudioTracks()[0];track.addEventListener('ended',()=>{if(source==='mic'){source='idle';recording?.stop();mic.stop();showError('Your microphone disconnected. Reconnect it and start the microphone again.');updateControls();}},{once:true});}
+  }catch(error){showError(microphoneError(error));}
+  finally{starting=false;updateControls();}
+}
+function showError(message){$('input-error').textContent=message;$('input-error').hidden=false;}
+async function toggleDemo(){
+  if(!ready||starting||library?.generating)return;
+  if(recording?.active){showError('Stop your recording before changing the audio source.');return;}
+  if(source==='demo'){source='idle';}
+  else{await mic.stop();source='demo';demoTime=0;$('input-error').hidden=true;}
+  updateControls();
+}
+function updateControls(){
+  const micActive=source==='mic',demoActive=source==='demo';
+  $('mic-button').classList.toggle('active',micActive);$('mic-button').classList.toggle('busy',starting);$('mic-button').disabled=!ready||starting||Boolean(library?.generating);
+  $('mic-button').querySelector('span').textContent=starting?'Connecting…':micActive?'Stop microphone':'Start microphone';
+  $('mic-hint').textContent=micActive?'Listening locally. Play something.':'Your mic listens. The world responds.';
+  $('demo-button').querySelector('span').textContent=demoActive?'Stop demo':'Explore the demo';$('demo-button').disabled=!ready||starting||Boolean(library?.generating);
+  $('demo-progress').hidden=!demoActive;
+  $('demo-button').querySelector('svg').innerHTML=demoActive?'<path d="M7 7h10v10H7Z"/>':'<path d="m9 6 9 6-9 6Z"/>';
+  $('auto-toggle').setAttribute('aria-checked',String(state.automatic));
+  $('mode-description').textContent=state.automatic?'Let your sound choose the scenery.':'Your world is locked. Your sound still moves it.';
+  $('worlds-mode').textContent=state.automatic?'FOUR WORLDS. ENDLESS POSSIBILITIES.':'MANUAL MODE · YOUR WORLD, YOUR WAY';
+  $('fullscreen-mic').textContent=micActive?'Stop microphone':'Start microphone';$('fullscreen-mic').disabled=starting||!ready||Boolean(library?.generating);
+  $('fullscreen-demo').textContent=demoActive?'Stop demo':'Play demo';$('fullscreen-demo').disabled=starting||!ready||Boolean(library?.generating);
+  $('fullscreen-auto').textContent=state.automatic?'Auto: on':'Auto: off';
+  $('fullscreen-world').value=state.automatic?'auto':state.queuedWorld||state.nextWorld||state.world;
+  $('stage-center').classList.toggle('hidden',source!=='idle'||state.everPlayed);
+  updateWorld();
+}
+function updateWorld(){
+  const displayed=state.nextWorld&&state.transition>.5?state.nextWorld:state.world;
+  const world=WORLDS.find(world=>world.id===displayed);
+  const generated=renderer?.artwork[displayed]?.generated;
+  document.querySelector('.artwork-note').innerHTML=generated?'✧ Prepared AI artwork <span>·</span> OpenAI':'<svg viewBox="0 0 24 24"><path d="m4 17 4-5 4 3 4-8 4 10M4 5h16v14H4Z"/></svg> Procedural artwork study <span>·</span> 01';
+  $('scene-name').textContent=state.nextWorld?`${WORLDS.find(w=>w.id===state.world).name} → ${WORLDS.find(w=>w.id===state.nextWorld).name}`.toUpperCase():world.name.toUpperCase();
+  for(const [id,card] of cards)card.setAttribute('aria-pressed',String(id===(state.queuedWorld||state.nextWorld||state.world)));
+}
+function toggleAuto(){state.setAutomatic(!state.automatic);updateControls();}
+$('mic-button').addEventListener('click',startMic);$('fullscreen-mic').addEventListener('click',startMic);
+$('demo-button').addEventListener('click',toggleDemo);$('fullscreen-demo').addEventListener('click',toggleDemo);
+$('auto-toggle').addEventListener('click',toggleAuto);$('fullscreen-auto').addEventListener('click',toggleAuto);
+function updateSensitivity(event){sensitivity=Number(event.target.value);$('sensitivity-value').textContent=sensitivity.toFixed(2).replace(/0$/,'')+'×';for(const id of ['sensitivity','fullscreen-sensitivity']){$(id).value=sensitivity;$(id).style.background=`linear-gradient(to right,#d7e3ad ${(sensitivity-.25)/2.75*100}%,#3b4431 ${(sensitivity-.25)/2.75*100}%)`;}}
+$('sensitivity').addEventListener('input',updateSensitivity);$('fullscreen-sensitivity').addEventListener('input',updateSensitivity);
+$('fullscreen-world').addEventListener('change',event=>{if(event.target.value==='auto')state.setAutomatic(true);else state.selectWorld(event.target.value);updateControls();});
+function updateFullscreenUI(){const full=!!document.fullscreenElement||$('performance').classList.contains('theater-mode');document.body.classList.toggle('performance-expanded',full);$('fullscreen-button').setAttribute('aria-label',full?'Exit fullscreen':'Enter fullscreen');$('fullscreen-button').title=full?'Exit fullscreen (F)':'Fullscreen (F)';renderer?.resize();}
+async function toggleFullscreen(){if(document.fullscreenElement){await document.exitFullscreen();}else if($('performance').classList.contains('theater-mode')){$('performance').classList.remove('theater-mode');}else{try{await $('performance').requestFullscreen();}catch{$('performance').classList.add('theater-mode');}}updateFullscreenUI();}
+$('fullscreen-button').addEventListener('click',toggleFullscreen);$('fullscreen-exit').addEventListener('click',toggleFullscreen);
+document.addEventListener('fullscreenchange',updateFullscreenUI);
+function hideControls(){const hidden=$('performance').classList.toggle('controls-hidden');$('hide-controls').setAttribute('aria-label',hidden?'Show overlays':'Hide overlays');}
+$('hide-controls').addEventListener('click',hideControls);$('reveal-controls').addEventListener('click',hideControls);
+document.addEventListener('keydown',event=>{if(event.target.matches('input,textarea')||document.querySelector('dialog[open]')||event.metaKey||event.ctrlKey||event.altKey)return;if(event.key.toLowerCase()==='f'){event.preventDefault();toggleFullscreen();}if(event.key.toLowerCase()==='h')hideControls();if(event.key==='Escape'&&$('performance').classList.contains('theater-mode')){$('performance').classList.remove('theater-mode');updateFullscreenUI();}});
+for(const dialog of document.querySelectorAll('dialog')){dialog.querySelector('.dialog-close').addEventListener('click',()=>dialog.close());dialog.addEventListener('click',event=>{if(event.target===dialog){const r=dialog.getBoundingClientRect();if(event.clientX<r.left||event.clientX>r.right||event.clientY<r.top||event.clientY>r.bottom)dialog.close();}});}
+$('help-button').addEventListener('click',()=>$('help-dialog').showModal());$('help-done').addEventListener('click',()=>$('help-dialog').close());
+
+updateControls();
+const artwork=await prepareAllArtwork(count=>{$('assets-status').textContent=`Preparing worlds · ${count} / 4`});
+for(const world of WORLDS)cards.get(world.id).querySelector('img').src=thumbnail(artwork[world.id]);
+const portraitArtwork=await prepareAllArtwork(count=>{$('assets-status').textContent=`Preparing portrait scenes · ${count} / 4`},900,1600);
+renderer=new Renderer($('visual-canvas'),artwork,portraitArtwork);
+library=new ArtworkLibrary(renderer,()=>source==='idle'&&!starting&&!recording?.active,()=>{for(const world of WORLDS)cards.get(world.id).querySelector('img').src=thumbnail(renderer.artwork[world.id]);updateControls();});
+await library.restore();ready=true;
+recording=new Recorder(renderer,mic,()=>source);updateControls();
+$('assets-status').textContent='All four worlds ready';
+let last=performance.now(),lastUI=0;
+function frame(now){
+  const dt=Math.min((now-last)/1000,.1);last=now;
+  let features=emptyFeatures();
+  if(source==='mic')features=mic.read(sensitivity);
+  if(source==='demo'){demoTime+=dt;features=demoFeatures(demoTime);features.level=clamp(features.level*sensitivity);if(demoTime>=60){source='idle';recording?.stop();updateControls();}}
+  state.update(features,dt,source!=='idle');renderer.render(state,dt,recording?.active?recording.canvas:null);
+  if(now-lastUI>80){
+    lastUI=now;const bars=Math.round(state.level*30);Array.from(meter.children).forEach((bar,i)=>{bar.classList.toggle('lit',i<bars);bar.classList.toggle('peak',i>25);});meter.setAttribute('aria-valuenow',String(Math.round(state.level*100)));
+    $('level-value').textContent=source==='idle'?'— dB':features.rms>.0001?`${Math.round(20*Math.log10(features.rms))} dB`:'−∞ dB';
+    const listening=source==='mic';$('listening-dot').parentElement.classList.toggle('active',source!=='idle');
+    $('listening-status').textContent=starting?'Waiting for microphone…':listening?(state.level>.02?'Listening to your playing':'Listening · waiting for sound'):source==='demo'?'Demo is playing':state.everPlayed?'Session resting':'Ready when you are';
+    $('stage-live').classList.toggle('active',source!=='idle');$('stage-live').innerHTML=`<span></span>${source==='mic'?'LISTENING':source==='demo'?'DEMO · '+Math.floor(demoTime).toString().padStart(2,'0')+'/60':'PREVIEW'}`;
+    $('demo-progress').firstElementChild.style.width=`${demoTime/60*100}%`;updateWorld();recording?.updateTimer();
+    $('assets-status').textContent=source!=='idle'&&renderer.fps?`All four worlds ready · ${renderer.fps} fps`:'All four worlds ready';
+  }
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+window.addEventListener('pagehide',()=>{recording?.dispose();mic.stop();});
