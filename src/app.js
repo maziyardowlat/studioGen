@@ -4,10 +4,12 @@ import { prepareAllArtwork, thumbnail } from './artwork.js';
 import { Renderer } from './renderer.js';
 import { Recorder } from './recording.js';
 import { ArtworkLibrary } from './artwork-library.js';
+import { ToneSetup } from './tone-setup.js';
 
 const $=id=>document.getElementById(id);
 const state=new VisualState(),mic=new Microphone();
 let source='idle',sensitivity=1,demoTime=0,renderer,recording,library,ready=false,starting=false;
+const toneSetup=new ToneSetup(mic,()=>({source,ready,starting,recording:Boolean(recording?.active),generating:Boolean(library?.generating)}),startMic,updateControls);
 const meter=$('level-meter');for(let i=0;i<30;i++)meter.appendChild(document.createElement('i'));
 const cards=new Map();
 for(let i=0;i<WORLDS.length;i++){
@@ -30,6 +32,7 @@ async function startMic(){
 function showError(message){$('input-error').textContent=message;$('input-error').hidden=false;}
 async function toggleDemo(){
   if(!ready||starting||library?.generating)return;
+  if(mic.response.toneLearning.capture){showError('Finish or close tone setup before changing the audio source.');return;}
   if(recording?.active){showError('Stop your recording before changing the audio source.');return;}
   if(source==='demo'){source='idle';}
   else{await mic.stop();source='demo';demoTime=0;$('input-error').hidden=true;}
@@ -40,7 +43,7 @@ function updateControls(){
   $('mic-button').classList.toggle('active',micActive);$('mic-button').classList.toggle('busy',starting);$('mic-button').disabled=!ready||starting||Boolean(library?.generating);
   $('mic-button').querySelector('span').textContent=starting?'Connecting…':micActive?'Stop microphone':'Start microphone';
   $('mic-hint').textContent=micActive?'Quiet playing works. Tune the room if needed.':'Built for quiet playing. Input adapts to you.';
-  $('demo-button').querySelector('span').textContent=demoActive?'Stop demo':'Explore the demo';$('demo-button').disabled=!ready||starting||Boolean(library?.generating);
+  $('demo-button').querySelector('span').textContent=demoActive?'Stop demo':'Explore the demo';$('demo-button').disabled=!ready||starting||Boolean(library?.generating)||Boolean(mic.response.toneLearning.capture);
   $('demo-progress').hidden=!demoActive;
   $('demo-button').querySelector('svg').innerHTML=demoActive?'<path d="M7 7h10v10H7Z"/>':'<path d="m9 6 9 6-9 6Z"/>';
   $('auto-toggle').setAttribute('aria-checked',String(state.automatic));
@@ -48,7 +51,7 @@ function updateControls(){
   $('stage-mode').textContent=state.automatic?'AUTO WORLDS':'LOCKED · Enable Auto';$('stage-mode').classList.toggle('locked',!state.automatic);$('stage-mode').setAttribute('aria-pressed',String(state.automatic));$('stage-mode').setAttribute('aria-label',state.automatic?'Automatic worlds enabled; click to lock this world':'World locked; enable automatic world changes');
   $('worlds-mode').textContent=state.automatic?'FOUR WORLDS. ENDLESS POSSIBILITIES.':'MANUAL MODE · YOUR WORLD, YOUR WAY';
   $('fullscreen-mic').textContent=micActive?'Stop microphone':'Start microphone';$('fullscreen-mic').disabled=starting||!ready||Boolean(library?.generating);
-  $('fullscreen-demo').textContent=demoActive?'Stop demo':'Play demo';$('fullscreen-demo').disabled=starting||!ready||Boolean(library?.generating);
+  $('fullscreen-demo').textContent=demoActive?'Stop demo':'Play demo';$('fullscreen-demo').disabled=starting||!ready||Boolean(library?.generating)||Boolean(mic.response.toneLearning.capture);
   $('fullscreen-auto').textContent=state.automatic?'Auto: on':'Auto: off';
   $('fullscreen-world').value=state.automatic?'auto':state.queuedWorld||state.nextWorld||state.world;
   $('stage-center').classList.toggle('hidden',source!=='idle'||state.everPlayed);
@@ -103,15 +106,15 @@ function frame(now){
     $('level-value').textContent=source==='idle'?'— dB':features.rms>.0001?`${Math.round(20*Math.log10(features.rms))} dB`:'−∞ dB';
     const listening=source==='mic';$('listening-dot').parentElement.classList.toggle('active',source!=='idle');
     const room=mic.response.status();
-    const character=source==='mic'&&features.learning?'Settling in':state.heavy?'Heavy':state.drive>.38?'Driving':state.brightness>.72?'Shimmering':'Gentle';
+    const character=state.character;
     const tuning=room.phase==='noise'||room.phase==='playing';
-    $('calibrate-button').disabled=source!=='mic'||Boolean(recording?.active)||tuning;$('fullscreen-calibrate').disabled=$('calibrate-button').disabled;
+    $('calibrate-button').disabled=source!=='mic'||Boolean(recording?.active)||tuning||Boolean(mic.response.toneLearning.capture);$('fullscreen-calibrate').disabled=$('calibrate-button').disabled;
     $('calibrate-button').textContent=tuning?'Tuning…':mic.response.calibrated?'Retune':'Tune room';
     $('room-status').textContent=source==='mic'?(room.phase==='noise'?`Stay quiet · ${room.seconds}s`:room.phase==='playing'?`Play normally · ${room.seconds}s`:room.phase==='learning'?'Settling in · play a few notes':room.phase==='ready'?'Room tuned · quiet volume ready':'Playing level adapted'):'Adapts to your playing';
     $('listening-status').textContent=starting?'Waiting for microphone…':listening?(tuning?room.phase==='noise'?'Measuring room sound':'Learning your normal volume':state.level>.02?'Listening · '+character:'Listening · waiting for sound'):source==='demo'?'Demo is playing':state.everPlayed?'Session resting':'Ready when you are';
     const expanded=!!document.fullscreenElement||$('performance').classList.contains('theater-mode');
     $('stage-live').classList.toggle('active',source!=='idle');$('stage-live').innerHTML=`<span></span>${source==='mic'?(tuning?(room.phase==='noise'?'STAY QUIET':'PLAY NORMALLY')+' · '+room.seconds+'s':'LISTENING · '+character.toUpperCase())+(expanded?' · '+$('level-value').textContent:''):source==='demo'?'DEMO · '+Math.floor(demoTime).toString().padStart(2,'0')+'/60':'PREVIEW'}`;
-    $('demo-progress').firstElementChild.style.width=`${demoTime/60*100}%`;updateWorld();recording?.updateTimer();
+    $('demo-progress').firstElementChild.style.width=`${demoTime/60*100}%`;updateWorld();recording?.updateTimer();toneSetup.update();
     $('assets-status').textContent=source!=='idle'&&renderer.fps?`All four worlds ready · ${renderer.fps} fps`:'All four worlds ready';
   }
   requestAnimationFrame(frame);

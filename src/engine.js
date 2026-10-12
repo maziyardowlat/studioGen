@@ -14,12 +14,15 @@ export function extractFeatures(samples, spectrum, previousSpectrum, sampleRate,
   const rms = Math.sqrt(sum / Math.max(1, samples.length));
   let total = 0, weighted = 0, bass = 0, mid = 0, treble = 0, flux = 0, previousTotal = 0;
   let shapeSum = 0, shapeLog = 0, shapeCount = 0;
+  let dominant = 0, dominantMagnitude = 0, toneTotal = 0;
   for (let i = 1; i < spectrum.length; i++) {
     const hz = i * sampleRate / fftSize;
     if (hz > 10000) break;
     const power = Number.isFinite(spectrum[i]) ? Math.pow(10, spectrum[i] / 20) : 0;
     const previous = Number.isFinite(previousSpectrum?.[i]) ? Math.pow(10, previousSpectrum[i] / 20) : 0;
     total += power; weighted += power * hz; previousTotal += previous;
+    if (hz >= 70 && hz <= 6000) toneTotal += power;
+    if (hz >= 70 && hz <= 1200 && power > dominantMagnitude) { dominantMagnitude = power; dominant = hz; }
     flux += Math.max(0, power - previous);
     if (hz >= 100 && hz <= 5500) {
       const magnitude = Math.max(power, 1e-9);
@@ -35,7 +38,14 @@ export function extractFeatures(samples, spectrum, previousSpectrum, sampleRate,
   const brightness = audible ? clamp(Math.log2((centroid + 100) / 350) / 3.2) : 0;
   const onset = audible ? clamp(flux / Math.max(1e-9, total, previousTotal) * 2.4) : 0;
   const flatness = shapeCount && shapeSum > 1e-9 ? clamp(Math.exp(shapeLog / shapeCount) / (shapeSum / shapeCount)) : 0;
-  return { rms, level, brightness, centroid, flatness, crest: rms > 1e-9 ? peak / rms : 0, bass: bass / Math.max(total, 1e-9), mid: mid / Math.max(total, 1e-9), treble: treble / Math.max(total, 1e-9), rhythm: onset, onset };
+  let upperTone = 0;
+  for (let i = 1; dominant && i < spectrum.length; i++) {
+    const hz = i * sampleRate / fftSize;
+    if (hz > 6000) break;
+    if (hz > dominant * 1.8 && Number.isFinite(spectrum[i])) upperTone += Math.pow(10, spectrum[i] / 20);
+  }
+  const harmonicRichness = clamp(upperTone / Math.max(toneTotal, 1e-9));
+  return { rms, level, brightness, centroid, flatness, harmonicRichness, crest: rms > 1e-9 ? peak / rms : 0, bass: bass / Math.max(total, 1e-9), mid: mid / Math.max(total, 1e-9), treble: treble / Math.max(total, 1e-9), rhythm: onset, onset };
 }
 
 export function chooseWorld(intensity, brightness, rhythm) {
@@ -46,8 +56,8 @@ export function chooseWorld(intensity, brightness, rhythm) {
 }
 
 const HEAVY_ENTER = .68, HEAVY_EXIT = .56, HEAVY_HOLD = 4;
-export function chooseCharacterWorld(intensity, brightness, rhythm, drive, heavy = false) {
-  if (drive > (heavy ? HEAVY_EXIT : HEAVY_ENTER)) return 'storm';
+export function chooseCharacterWorld(intensity, brightness, rhythm, drive, heavy = drive > HEAVY_ENTER) {
+  if (heavy) return 'storm';
   if (brightness > .72 && drive < .56 && intensity > .17) return 'cosmos';
   if (rhythm > .35 && drive > .38 && intensity > .24) return 'city';
   return 'forest';
@@ -62,6 +72,7 @@ export class VisualState {
     this.onset = 0; this.presence = .9; this.bass = 0; this.treble = 0;
     this.drive = 0; this.texture = 0; this.sustain = 0;
     this.heavyTime = 0; this.heavy = false;
+    this.heavyRelease = 0; this.quietTime = 0; this.character = 'Gentle'; this.characterTime = 0; this.characterCandidate = null;
     this.everPlayed = false;
   }
   setAutomatic(enabled) {
@@ -89,10 +100,24 @@ export class VisualState {
     this.brightness = smooth(this.brightness, features.brightness, dt, 2.5);
     this.rhythm = smooth(this.rhythm, features.rhythm, dt, 1.3);
     this.drive = smooth(this.drive, features.drive || 0, dt, .9);
-    const heavyEvidence = features.character && !features.learning && !features.calibrating &&
-      features.level > .02 && this.drive > (this.heavy ? HEAVY_EXIT : HEAVY_ENTER);
-    this.heavyTime = heavyEvidence ? this.heavyTime + dt : 0;
-    this.heavy = this.heavyTime >= HEAVY_HOLD;
+    this.quietTime = features.level > .02 ? 0 : this.quietTime + dt;
+    const eligible = active && features.character && !features.learning && !features.calibrating;
+    const heavyEvidence = eligible && this.quietTime < .35 && this.drive > (this.heavy ? HEAVY_EXIT : HEAVY_ENTER);
+    if (!eligible) { this.heavyTime = 0; this.heavyRelease = 0; this.heavy = false; }
+    else if (heavyEvidence) {
+      if (features.level > .02) this.heavyTime += dt;
+      this.heavyRelease = 0;
+      if (this.heavyTime >= HEAVY_HOLD) this.heavy = true;
+    } else {
+      this.heavyRelease += dt;
+      if (!this.heavy) this.heavyTime = Math.max(0, this.heavyTime - dt * 2);
+      if (this.heavyRelease > 1.2) { this.heavy = false; this.heavyTime = 0; }
+    }
+    const character = features.learning ? 'Settling in' : this.heavy ? 'Heavy' :
+      this.drive > (this.character === 'Driving' ? .3 : .43) ? 'Driving' : this.brightness > .72 ? 'Shimmering' : 'Gentle';
+    if (character !== this.characterCandidate) { this.characterCandidate = character; this.characterTime = 0; }
+    this.characterTime = character === this.character ? 0 : this.characterTime + dt;
+    if (character === 'Settling in' || character === 'Heavy' || this.characterTime >= .7) { this.character = character; this.characterTime = 0; }
     this.texture = smooth(this.texture, features.texture || 0, dt, .8);
     this.sustain = smooth(this.sustain, features.sustain || 0, dt, .6);
     this.bass = smooth(this.bass, features.bass, dt, .4);
@@ -114,11 +139,14 @@ export class VisualState {
       return;
     }
     if (!this.automatic || !active || features.calibrating || features.learning || this.intensity < .06) { this.candidate = null; this.candidateTime = 0; return; }
+    // Let a developing heavy phrase finish its confirmation rather than taking
+    // an intermediate city detour that would impose another full dwell period.
+    if (features.character && !this.heavy && this.heavyTime > 0 && this.drive > HEAVY_ENTER) { this.candidate = null; this.candidateTime = 0; return; }
     const target = features.character ? chooseCharacterWorld(this.intensity, this.brightness, this.rhythm, this.drive, this.heavy) : chooseWorld(this.intensity, this.brightness, this.rhythm);
     if (target === this.world) { this.candidate = null; this.candidateTime = 0; return; }
     if (this.candidate !== target) { this.candidate = target; this.candidateTime = 0; }
     this.candidateTime += dt;
-    const hold = features.character ? target === 'storm' ? HEAVY_HOLD : 2.2 : 3.2;
+    const hold = features.character ? target === 'storm' ? .2 : 2.2 : 3.2;
     if (this.time - this.lastChange >= 11 && this.candidateTime >= hold) this.beginTransition(target);
   }
 }

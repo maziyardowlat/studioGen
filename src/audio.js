@@ -2,7 +2,7 @@ import { emptyFeatures, extractFeatures } from './engine.js';
 import { AudioResponse } from './audio-response.js';
 
 export class Microphone {
-  constructor() { this.stream = null; this.context = null; this.analyser = null; this.request = 0; this.response = new AudioResponse(); this.lastRead = null; }
+  constructor() { this.stream = null; this.context = null; this.analyser = null; this.request = 0; this.toneProfile = null; this.response = new AudioResponse(); this.lastRead = null; }
   async start() {
     const request = ++this.request;
     if (!window.isSecureContext) throw new Error('INSECURE');
@@ -26,7 +26,7 @@ export class Microphone {
       this.samples = new Float32Array(this.analyser.fftSize);
       this.spectrum = new Float32Array(this.analyser.frequencyBinCount);
       this.previous = new Float32Array(this.analyser.frequencyBinCount).fill(-Infinity);
-      this.response = new AudioResponse(); this.lastRead = null;
+      this.response = new AudioResponse(this.toneProfile); this.lastRead = null;
       return true;
     } catch (error) {
       stream?.getTracks().forEach(track => track.stop());
@@ -44,10 +44,13 @@ export class Microphone {
     const now = this.context.currentTime;
     const dt = this.lastRead === null ? 1 / 60 : now - this.lastRead;
     this.lastRead = now;
-    return this.response.update(features, Number.isFinite(dt) && dt > 0 ? dt : 1 / 60, sensitivity);
+    const response = this.response.update(features, Number.isFinite(dt) && dt > 0 ? dt : 1 / 60, sensitivity);
+    this.toneProfile = this.response.toneLearning.profile;
+    return response;
   }
   calibrate() { if (this.analyser) this.response.beginCalibration(); }
   async stop() {
+    this.response.toneLearning.cancel();
     this.request++;
     this.stream?.getTracks().forEach(track => track.stop());
     this.source?.disconnect();
