@@ -103,11 +103,11 @@ function frame(now){
     $('level-value').textContent=source==='idle'?'— dB':features.rms>.0001?`${Math.round(20*Math.log10(features.rms))} dB`:'−∞ dB';
     const listening=source==='mic';$('listening-dot').parentElement.classList.toggle('active',source!=='idle');
     const room=mic.response.status();
-    const character=state.drive>.61?'Heavy':state.drive>.38?'Driving':state.brightness>.72?'Shimmering':'Gentle';
+    const character=source==='mic'&&features.learning?'Settling in':state.heavy?'Heavy':state.drive>.38?'Driving':state.brightness>.72?'Shimmering':'Gentle';
     const tuning=room.phase==='noise'||room.phase==='playing';
     $('calibrate-button').disabled=source!=='mic'||Boolean(recording?.active)||tuning;$('fullscreen-calibrate').disabled=$('calibrate-button').disabled;
     $('calibrate-button').textContent=tuning?'Tuning…':mic.response.calibrated?'Retune':'Tune room';
-    $('room-status').textContent=source==='mic'?(room.phase==='noise'?`Stay quiet · ${room.seconds}s`:room.phase==='playing'?`Play normally · ${room.seconds}s`:room.phase==='learning'?'Learning your playing level…':room.phase==='ready'?'Room tuned · quiet volume ready':'Playing level adapted'):'Adapts to your playing';
+    $('room-status').textContent=source==='mic'?(room.phase==='noise'?`Stay quiet · ${room.seconds}s`:room.phase==='playing'?`Play normally · ${room.seconds}s`:room.phase==='learning'?'Settling in · play a few notes':room.phase==='ready'?'Room tuned · quiet volume ready':'Playing level adapted'):'Adapts to your playing';
     $('listening-status').textContent=starting?'Waiting for microphone…':listening?(tuning?room.phase==='noise'?'Measuring room sound':'Learning your normal volume':state.level>.02?'Listening · '+character:'Listening · waiting for sound'):source==='demo'?'Demo is playing':state.everPlayed?'Session resting':'Ready when you are';
     const expanded=!!document.fullscreenElement||$('performance').classList.contains('theater-mode');
     $('stage-live').classList.toggle('active',source!=='idle');$('stage-live').innerHTML=`<span></span>${source==='mic'?(tuning?(room.phase==='noise'?'STAY QUIET':'PLAY NORMALLY')+' · '+room.seconds+'s':'LISTENING · '+character.toUpperCase())+(expanded?' · '+$('level-value').textContent:''):source==='demo'?'DEMO · '+Math.floor(demoTime).toString().padStart(2,'0')+'/60':'PREVIEW'}`;

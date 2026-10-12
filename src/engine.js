@@ -45,8 +45,9 @@ export function chooseWorld(intensity, brightness, rhythm) {
   return 'forest';
 }
 
-export function chooseCharacterWorld(intensity, brightness, rhythm, drive) {
-  if (drive > .61 || intensity > .83 && drive > .43) return 'storm';
+const HEAVY_ENTER = .68, HEAVY_EXIT = .56, HEAVY_HOLD = 4;
+export function chooseCharacterWorld(intensity, brightness, rhythm, drive, heavy = false) {
+  if (drive > (heavy ? HEAVY_EXIT : HEAVY_ENTER)) return 'storm';
   if (brightness > .72 && drive < .56 && intensity > .17) return 'cosmos';
   if (rhythm > .35 && drive > .38 && intensity > .24) return 'city';
   return 'forest';
@@ -60,6 +61,7 @@ export class VisualState {
     this.level = 0; this.intensity = 0; this.brightness = 0; this.rhythm = 0;
     this.onset = 0; this.presence = .9; this.bass = 0; this.treble = 0;
     this.drive = 0; this.texture = 0; this.sustain = 0;
+    this.heavyTime = 0; this.heavy = false;
     this.everPlayed = false;
   }
   setAutomatic(enabled) {
@@ -87,6 +89,10 @@ export class VisualState {
     this.brightness = smooth(this.brightness, features.brightness, dt, 2.5);
     this.rhythm = smooth(this.rhythm, features.rhythm, dt, 1.3);
     this.drive = smooth(this.drive, features.drive || 0, dt, .9);
+    const heavyEvidence = features.character && !features.learning && !features.calibrating &&
+      features.level > .02 && this.drive > (this.heavy ? HEAVY_EXIT : HEAVY_ENTER);
+    this.heavyTime = heavyEvidence ? this.heavyTime + dt : 0;
+    this.heavy = this.heavyTime >= HEAVY_HOLD;
     this.texture = smooth(this.texture, features.texture || 0, dt, .8);
     this.sustain = smooth(this.sustain, features.sustain || 0, dt, .6);
     this.bass = smooth(this.bass, features.bass, dt, .4);
@@ -107,12 +113,13 @@ export class VisualState {
       }
       return;
     }
-    if (!this.automatic || !active || features.calibrating || this.intensity < .06) { this.candidate = null; this.candidateTime = 0; return; }
-    const target = features.character ? chooseCharacterWorld(this.intensity, this.brightness, this.rhythm, this.drive) : chooseWorld(this.intensity, this.brightness, this.rhythm);
+    if (!this.automatic || !active || features.calibrating || features.learning || this.intensity < .06) { this.candidate = null; this.candidateTime = 0; return; }
+    const target = features.character ? chooseCharacterWorld(this.intensity, this.brightness, this.rhythm, this.drive, this.heavy) : chooseWorld(this.intensity, this.brightness, this.rhythm);
     if (target === this.world) { this.candidate = null; this.candidateTime = 0; return; }
     if (this.candidate !== target) { this.candidate = target; this.candidateTime = 0; }
     this.candidateTime += dt;
-    if (this.time - this.lastChange >= 11 && this.candidateTime >= (features.character ? 2.2 : 3.2)) this.beginTransition(target);
+    const hold = features.character ? target === 'storm' ? HEAVY_HOLD : 2.2 : 3.2;
+    if (this.time - this.lastChange >= 11 && this.candidateTime >= hold) this.beginTransition(target);
   }
 }
 

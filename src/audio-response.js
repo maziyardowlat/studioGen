@@ -33,7 +33,7 @@ export class AudioResponse {
 
   status() {
     if (this.calibration) return { phase: this.calibration.phase, seconds: Math.max(1, Math.ceil(this.calibration.duration - this.calibration.elapsed)) };
-    return { phase: this.calibrated ? 'ready' : this.playingTime < 3 ? 'learning' : 'adapted' };
+    return { phase: this.calibrated ? 'ready' : this.playingTime < 4 ? 'learning' : 'adapted' };
   }
 
   update(raw, dt, sensitivity = 1) {
@@ -97,14 +97,17 @@ export class AudioResponse {
     this.sustain = smooth(this.sustain, audible ? 1 : 0, dt, .6);
 
     const compressed = clamp((4.2 - (raw.crest || 4.2)) / 2.7);
-    const broadband = clamp((Math.sqrt(raw.flatness || 0) - .055) / .48);
-    const texture = audible ? broadband * .58 + compressed * .42 : 0;
-    const drive = audible ? clamp(texture * .62 + rhythm * .23 + this.sustain * .15) : 0;
+    // Low crest factor also describes a clean sustained note. Require spectral
+    // texture before compression contributes, rather than treating it as distortion.
+    const broadband = clamp(((raw.flatness || 0) - .08) / .52);
+    const texture = audible ? broadband * (.65 + compressed * .35) : 0;
+    const drive = audible ? clamp(texture * .68 + rhythm * .2 + this.sustain * .12) : 0;
     return {
       ...raw, level, onset, rhythm, drive, texture,
       brightness: audible ? raw.brightness : 0,
       sustain: this.sustain, audible, character: true,
       calibrating: Boolean(this.calibration),
+      learning: this.playingTime < 4,
     };
   }
 }
