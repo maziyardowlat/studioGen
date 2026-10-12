@@ -1,7 +1,8 @@
 import { emptyFeatures, extractFeatures } from './engine.js';
+import { AudioResponse } from './audio-response.js';
 
 export class Microphone {
-  constructor() { this.stream = null; this.context = null; this.analyser = null; this.request = 0; }
+  constructor() { this.stream = null; this.context = null; this.analyser = null; this.request = 0; this.response = new AudioResponse(); this.lastRead = null; }
   async start() {
     const request = ++this.request;
     if (!window.isSecureContext) throw new Error('INSECURE');
@@ -19,12 +20,13 @@ export class Microphone {
       this.stream = stream;
       this.source = this.context.createMediaStreamSource(stream);
       this.analyser = this.context.createAnalyser();
-      this.analyser.fftSize = 2048; this.analyser.smoothingTimeConstant = .35;
+      this.analyser.fftSize = 2048; this.analyser.smoothingTimeConstant = .12;
       this.source.connect(this.analyser);
       // Deliberately do not connect to the audio destination: microphone monitoring would create feedback.
       this.samples = new Float32Array(this.analyser.fftSize);
       this.spectrum = new Float32Array(this.analyser.frequencyBinCount);
       this.previous = new Float32Array(this.analyser.frequencyBinCount).fill(-Infinity);
+      this.response = new AudioResponse(); this.lastRead = null;
       return true;
     } catch (error) {
       stream?.getTracks().forEach(track => track.stop());
@@ -37,10 +39,14 @@ export class Microphone {
     if (!this.analyser || this.context?.state !== 'running') return emptyFeatures();
     this.analyser.getFloatTimeDomainData(this.samples);
     this.analyser.getFloatFrequencyData(this.spectrum);
-    const features = extractFeatures(this.samples, this.spectrum, this.previous, this.context.sampleRate, this.analyser.fftSize, sensitivity);
+    const features = extractFeatures(this.samples, this.spectrum, this.previous, this.context.sampleRate, this.analyser.fftSize);
     this.previous.set(this.spectrum);
-    return features;
+    const now = this.context.currentTime;
+    const dt = this.lastRead === null ? 1 / 60 : now - this.lastRead;
+    this.lastRead = now;
+    return this.response.update(features, Number.isFinite(dt) && dt > 0 ? dt : 1 / 60, sensitivity);
   }
+  calibrate() { if (this.analyser) this.response.beginCalibration(); }
   async stop() {
     this.request++;
     this.stream?.getTracks().forEach(track => track.stop());

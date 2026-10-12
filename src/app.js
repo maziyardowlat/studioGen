@@ -39,12 +39,13 @@ function updateControls(){
   const micActive=source==='mic',demoActive=source==='demo';
   $('mic-button').classList.toggle('active',micActive);$('mic-button').classList.toggle('busy',starting);$('mic-button').disabled=!ready||starting||Boolean(library?.generating);
   $('mic-button').querySelector('span').textContent=starting?'Connecting…':micActive?'Stop microphone':'Start microphone';
-  $('mic-hint').textContent=micActive?'Listening locally. Play something.':'Your mic listens. The world responds.';
+  $('mic-hint').textContent=micActive?'Quiet playing works. Tune the room if needed.':'Built for quiet playing. Input adapts to you.';
   $('demo-button').querySelector('span').textContent=demoActive?'Stop demo':'Explore the demo';$('demo-button').disabled=!ready||starting||Boolean(library?.generating);
   $('demo-progress').hidden=!demoActive;
   $('demo-button').querySelector('svg').innerHTML=demoActive?'<path d="M7 7h10v10H7Z"/>':'<path d="m9 6 9 6-9 6Z"/>';
   $('auto-toggle').setAttribute('aria-checked',String(state.automatic));
-  $('mode-description').textContent=state.automatic?'Let your sound choose the scenery.':'Your world is locked. Your sound still moves it.';
+  $('mode-description').textContent=state.automatic?'Changes follow playing character, even at quiet volume.':'World locked. Enable Auto here or on the stage to resume changes.';
+  $('stage-mode').textContent=state.automatic?'AUTO WORLDS':'LOCKED · Enable Auto';$('stage-mode').classList.toggle('locked',!state.automatic);$('stage-mode').setAttribute('aria-pressed',String(state.automatic));$('stage-mode').setAttribute('aria-label',state.automatic?'Automatic worlds enabled; click to lock this world':'World locked; enable automatic world changes');
   $('worlds-mode').textContent=state.automatic?'FOUR WORLDS. ENDLESS POSSIBILITIES.':'MANUAL MODE · YOUR WORLD, YOUR WAY';
   $('fullscreen-mic').textContent=micActive?'Stop microphone':'Start microphone';$('fullscreen-mic').disabled=starting||!ready||Boolean(library?.generating);
   $('fullscreen-demo').textContent=demoActive?'Stop demo':'Play demo';$('fullscreen-demo').disabled=starting||!ready||Boolean(library?.generating);
@@ -64,7 +65,10 @@ function updateWorld(){
 function toggleAuto(){state.setAutomatic(!state.automatic);updateControls();}
 $('mic-button').addEventListener('click',startMic);$('fullscreen-mic').addEventListener('click',startMic);
 $('demo-button').addEventListener('click',toggleDemo);$('fullscreen-demo').addEventListener('click',toggleDemo);
-$('auto-toggle').addEventListener('click',toggleAuto);$('fullscreen-auto').addEventListener('click',toggleAuto);
+$('auto-toggle').addEventListener('click',toggleAuto);$('fullscreen-auto').addEventListener('click',toggleAuto);$('stage-mode').addEventListener('click',toggleAuto);
+function calibrateRoom(){if(source==='mic'&&!recording?.active){mic.calibrate();$('input-error').hidden=true;}}
+$('calibrate-button').addEventListener('click',calibrateRoom);$('fullscreen-calibrate').addEventListener('click',calibrateRoom);
+$('effects-strength').addEventListener('input',event=>{if(renderer)renderer.effectsStrength=Number(event.target.value);$('effects-value').textContent=Number(event.target.value).toFixed(1)+'×';event.target.style.background=`linear-gradient(to right,#d7e3ad ${(Number(event.target.value)-.5)/2*100}%,#3b4431 ${(Number(event.target.value)-.5)/2*100}%)`;});
 function updateSensitivity(event){sensitivity=Number(event.target.value);$('sensitivity-value').textContent=sensitivity.toFixed(2).replace(/0$/,'')+'×';for(const id of ['sensitivity','fullscreen-sensitivity']){$(id).value=sensitivity;$(id).style.background=`linear-gradient(to right,#d7e3ad ${(sensitivity-.25)/2.75*100}%,#3b4431 ${(sensitivity-.25)/2.75*100}%)`;}}
 $('sensitivity').addEventListener('input',updateSensitivity);$('fullscreen-sensitivity').addEventListener('input',updateSensitivity);
 $('fullscreen-world').addEventListener('change',event=>{if(event.target.value==='auto')state.setAutomatic(true);else state.selectWorld(event.target.value);updateControls();});
@@ -98,9 +102,15 @@ function frame(now){
     lastUI=now;const bars=Math.round(state.level*30);Array.from(meter.children).forEach((bar,i)=>{bar.classList.toggle('lit',i<bars);bar.classList.toggle('peak',i>25);});meter.setAttribute('aria-valuenow',String(Math.round(state.level*100)));
     $('level-value').textContent=source==='idle'?'— dB':features.rms>.0001?`${Math.round(20*Math.log10(features.rms))} dB`:'−∞ dB';
     const listening=source==='mic';$('listening-dot').parentElement.classList.toggle('active',source!=='idle');
-    $('listening-status').textContent=starting?'Waiting for microphone…':listening?(state.level>.02?'Listening to your playing':'Listening · waiting for sound'):source==='demo'?'Demo is playing':state.everPlayed?'Session resting':'Ready when you are';
+    const room=mic.response.status();
+    const character=state.drive>.61?'Heavy':state.drive>.38?'Driving':state.brightness>.72?'Shimmering':'Gentle';
+    const tuning=room.phase==='noise'||room.phase==='playing';
+    $('calibrate-button').disabled=source!=='mic'||Boolean(recording?.active)||tuning;$('fullscreen-calibrate').disabled=$('calibrate-button').disabled;
+    $('calibrate-button').textContent=tuning?'Tuning…':mic.response.calibrated?'Retune':'Tune room';
+    $('room-status').textContent=source==='mic'?(room.phase==='noise'?`Stay quiet · ${room.seconds}s`:room.phase==='playing'?`Play normally · ${room.seconds}s`:room.phase==='learning'?'Learning your playing level…':room.phase==='ready'?'Room tuned · quiet volume ready':'Playing level adapted'):'Adapts to your playing';
+    $('listening-status').textContent=starting?'Waiting for microphone…':listening?(tuning?room.phase==='noise'?'Measuring room sound':'Learning your normal volume':state.level>.02?'Listening · '+character:'Listening · waiting for sound'):source==='demo'?'Demo is playing':state.everPlayed?'Session resting':'Ready when you are';
     const expanded=!!document.fullscreenElement||$('performance').classList.contains('theater-mode');
-    $('stage-live').classList.toggle('active',source!=='idle');$('stage-live').innerHTML=`<span></span>${source==='mic'?'LISTENING'+(expanded?' · '+$('level-value').textContent:''):source==='demo'?'DEMO · '+Math.floor(demoTime).toString().padStart(2,'0')+'/60':'PREVIEW'}`;
+    $('stage-live').classList.toggle('active',source!=='idle');$('stage-live').innerHTML=`<span></span>${source==='mic'?(tuning?(room.phase==='noise'?'STAY QUIET':'PLAY NORMALLY')+' · '+room.seconds+'s':'LISTENING · '+character.toUpperCase())+(expanded?' · '+$('level-value').textContent:''):source==='demo'?'DEMO · '+Math.floor(demoTime).toString().padStart(2,'0')+'/60':'PREVIEW'}`;
     $('demo-progress').firstElementChild.style.width=`${demoTime/60*100}%`;updateWorld();recording?.updateTimer();
     $('assets-status').textContent=source!=='idle'&&renderer.fps?`All four worlds ready · ${renderer.fps} fps`:'All four worlds ready';
   }

@@ -9,10 +9,11 @@ export const smooth = (value, target, dt, seconds) => value + (target - value) *
 export const emptyFeatures = () => ({ level: 0, rms: 0, brightness: 0, bass: 0, mid: 0, treble: 0, rhythm: 0, onset: 0 });
 
 export function extractFeatures(samples, spectrum, previousSpectrum, sampleRate, fftSize, sensitivity = 1) {
-  let sum = 0;
-  for (const sample of samples) sum += sample * sample;
+  let sum = 0, peak = 0;
+  for (const sample of samples) { sum += sample * sample; peak = Math.max(peak, Math.abs(sample)); }
   const rms = Math.sqrt(sum / Math.max(1, samples.length));
   let total = 0, weighted = 0, bass = 0, mid = 0, treble = 0, flux = 0, previousTotal = 0;
+  let shapeSum = 0, shapeLog = 0, shapeCount = 0;
   for (let i = 1; i < spectrum.length; i++) {
     const hz = i * sampleRate / fftSize;
     if (hz > 10000) break;
@@ -20,21 +21,34 @@ export function extractFeatures(samples, spectrum, previousSpectrum, sampleRate,
     const previous = Number.isFinite(previousSpectrum?.[i]) ? Math.pow(10, previousSpectrum[i] / 20) : 0;
     total += power; weighted += power * hz; previousTotal += previous;
     flux += Math.max(0, power - previous);
+    if (hz >= 100 && hz <= 5500) {
+      const magnitude = Math.max(power, 1e-9);
+      shapeSum += magnitude; shapeLog += Math.log(magnitude); shapeCount++;
+    }
     if (hz < 250) bass += power;
     else if (hz < 2500) mid += power;
     else treble += power;
   }
   const level = clamp((rms - .003) * 9 * sensitivity);
-  const audible = level > .012;
-  const brightness = audible && total > 1e-6 ? clamp(weighted / total / 5500) : 0;
-  const onset = audible ? clamp(flux / Math.max(.03, total, previousTotal) * 2.4) : 0;
-  return { rms, level, brightness, bass: bass / Math.max(total, 1e-6), mid: mid / Math.max(total, 1e-6), treble: treble / Math.max(total, 1e-6), rhythm: onset, onset };
+  const audible = rms > .00001;
+  const centroid = total > 1e-9 ? weighted / total : 0;
+  const brightness = audible ? clamp(Math.log2((centroid + 100) / 350) / 3.2) : 0;
+  const onset = audible ? clamp(flux / Math.max(1e-9, total, previousTotal) * 2.4) : 0;
+  const flatness = shapeCount && shapeSum > 1e-9 ? clamp(Math.exp(shapeLog / shapeCount) / (shapeSum / shapeCount)) : 0;
+  return { rms, level, brightness, centroid, flatness, crest: rms > 1e-9 ? peak / rms : 0, bass: bass / Math.max(total, 1e-9), mid: mid / Math.max(total, 1e-9), treble: treble / Math.max(total, 1e-9), rhythm: onset, onset };
 }
 
 export function chooseWorld(intensity, brightness, rhythm) {
   if (intensity > .64) return 'storm';
   if (intensity > .14 && brightness > .53) return 'cosmos';
   if (intensity > .28 && rhythm > .24) return 'city';
+  return 'forest';
+}
+
+export function chooseCharacterWorld(intensity, brightness, rhythm, drive) {
+  if (drive > .61 || intensity > .83 && drive > .43) return 'storm';
+  if (brightness > .72 && drive < .56 && intensity > .17) return 'cosmos';
+  if (rhythm > .35 && drive > .38 && intensity > .24) return 'city';
   return 'forest';
 }
 
@@ -45,6 +59,7 @@ export class VisualState {
     this.candidate = null; this.candidateTime = 0;
     this.level = 0; this.intensity = 0; this.brightness = 0; this.rhythm = 0;
     this.onset = 0; this.presence = .9; this.bass = 0; this.treble = 0;
+    this.drive = 0; this.texture = 0; this.sustain = 0;
     this.everPlayed = false;
   }
   setAutomatic(enabled) {
@@ -71,6 +86,9 @@ export class VisualState {
     this.intensity = smooth(this.intensity, features.level, dt, 2.8);
     this.brightness = smooth(this.brightness, features.brightness, dt, 2.5);
     this.rhythm = smooth(this.rhythm, features.rhythm, dt, 1.3);
+    this.drive = smooth(this.drive, features.drive || 0, dt, .9);
+    this.texture = smooth(this.texture, features.texture || 0, dt, .8);
+    this.sustain = smooth(this.sustain, features.sustain || 0, dt, .6);
     this.bass = smooth(this.bass, features.bass, dt, .4);
     this.treble = smooth(this.treble, features.treble, dt, .4);
     this.onset = Math.max(features.onset, this.onset * Math.exp(-dt / .18));
@@ -89,12 +107,12 @@ export class VisualState {
       }
       return;
     }
-    if (!this.automatic || !active || this.intensity < .06) { this.candidate = null; this.candidateTime = 0; return; }
-    const target = chooseWorld(this.intensity, this.brightness, this.rhythm);
+    if (!this.automatic || !active || features.calibrating || this.intensity < .06) { this.candidate = null; this.candidateTime = 0; return; }
+    const target = features.character ? chooseCharacterWorld(this.intensity, this.brightness, this.rhythm, this.drive) : chooseWorld(this.intensity, this.brightness, this.rhythm);
     if (target === this.world) { this.candidate = null; this.candidateTime = 0; return; }
     if (this.candidate !== target) { this.candidate = target; this.candidateTime = 0; }
     this.candidateTime += dt;
-    if (this.time - this.lastChange >= 11 && this.candidateTime >= 3.2) this.beginTransition(target);
+    if (this.time - this.lastChange >= 11 && this.candidateTime >= (features.character ? 2.2 : 3.2)) this.beginTransition(target);
   }
 }
 
@@ -108,5 +126,6 @@ export function demoFeatures(time) {
   else return emptyFeatures();
   const beat = Math.pow(Math.max(0, Math.sin(time * (time > 26 && time < 43 ? 11 : 7))), 8);
   level = clamp(level * (.83 + .25 * beat));
-  return { level, rms: level / 9, brightness, rhythm, onset: beat * .65, bass: .25 + level * .25, mid: .5, treble: brightness * .35 };
+  const drive = time < 12 ? .18 : time < 26 ? .46 : time < 43 ? .88 : .2;
+  return { level, rms: level / 9, brightness, rhythm, onset: beat * .8, drive, texture: drive, sustain: .7, character: true, bass: .25 + level * .25, mid: .5, treble: brightness * .35 };
 }

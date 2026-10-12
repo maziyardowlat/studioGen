@@ -35,16 +35,16 @@ The owner-private hosted build supports the same `OPENAI_API_KEY` server secret.
 
 ## Musical behavior
 
-The Web Audio analyser extracts RMS intensity, frequency distribution, spectral centroid (brightness), and positive spectral flux (note/strum activity) from a 2048-sample window. This is feature-driven atmosphere, not song or mood recognition.
+The Web Audio analyser extracts RMS, frequency bands, spectral centroid, spectral flatness and waveform crest factor from a 2048-sample window. A stateful response model adapts to the player’s microphone level, detects distinct attacks, measures strum density and sustained activity, and estimates a driving sound from spectral texture and compression. This is a heuristic response to sound character; it does not identify Blackbird, Metallica, songs or genres.
 
-Immediate lighting and particles respond over roughly 45–240 ms. Intensity and brightness smooth over 2.5–2.8 seconds. Automatic world changes need a stable candidate for 3.2 seconds, a minimum 11-second dwell, and a 4.5-second crossfade. Strong sustained levels favor the industrial storm, brighter passages the cosmos, moderate rhythmic activity the city, and softer passages the forest.
+Immediate lighting, camera breathing, particles and note bursts follow a 45–240 ms smoothing envelope. Driving character smooths over 0.9 seconds; intensity and brightness remain gradual. Live world changes require a stable candidate for 2.2 seconds, a minimum 11-second dwell and a 4.5-second crossfade. A crunchy, sustained, rhythmic tone can favor the industrial storm at quiet volume; brighter playing favors the cosmos, moderate driving rhythms the city, and gentler passages the forest. These are starting heuristics, not measured latency guarantees.
 
-Selecting a world locks it until automatic mode is explicitly enabled. A new manual choice during a crossfade is queued to preserve continuity. Silence fades toward darkness over several seconds; resumed sound restores the scene smoothly. These starting thresholds need tuning with your actual guitar, amp volume, room and microphone.
+Selecting a world locks it until automatic mode is explicitly enabled. An amber **LOCKED · Enable Auto** button appears on the stage; click it to resume automatic changes. A new manual choice during a crossfade is queued to preserve continuity. Silence fades toward darkness over several seconds; resumed sound restores the scene smoothly. Use **Tune room** after starting the microphone: stay quiet for two seconds (with the amp on), then play for five seconds at normal apartment volume. The input model learns the noise floor and a playing reference. The response meter is normalized; the dB value still reports raw microphone RMS. You do not need to turn up the amp to make the visuals energetic. **Input sensitivity** adjusts musical response and **Visual energy** independently adjusts the animation strength. A weak signal buried in room noise still requires better mic placement or a quieter room.
 
 ## Performance controls and recording
 
 - **F**: toggle fullscreen. **H**: hide/reveal overlays. **Esc**: leave fullscreen.
-- Fullscreen includes microphone, demo, automatic mode, world selection and sensitivity controls.
+- Fullscreen includes microphone, demo, automatic mode, world selection, sensitivity and room calibration controls.
 - **Capture a performance** combines a 30 fps target canvas stream and cloned microphone audio tracks in a browser MediaRecorder. Landscape is 1280 × 720; portrait is 720 × 1280 with its own prepared composition or a world-specific reframing of landscape AI artwork.
 - Codec support is detected at runtime: WebM VP9/Opus, VP8/Opus, then WebM. The selected format is shown before recording.
 - Start, stop, preview and download are local. Demo exports are explicitly visual only. Microphone exports contain room audio, using the media clock shared by MediaRecorder.
@@ -61,6 +61,7 @@ npm test       # fault-focused tests of the existing implementation
 
 - `src/engine.js`: audio feature extraction and smoothed world state
 - `src/audio.js`: microphone permission and stream lifecycle
+- `src/audio-response.js`: relative input leveling, room calibration, attack density and playing character
 - `src/artwork.js`: deterministic prepared procedural studies
 - `src/artwork-library.js`: AI preparation, image cache, pack import/export
 - `src/renderer.js`: layered canvas scenes and audio-reactive accents
@@ -75,4 +76,8 @@ No accounts, payments, public sharing, webcam compositing, song identification, 
 
 The 60-second demo traversed forest → city → storm → cosmos and faded to rest. Landscape and portrait WebM previews decoded at 1280 × 720 and 720 × 1280. Chrome reported around 104–120 fps in warmed-up desktop demo playback; this varies with viewport, recording and browser load. All four real OpenAI generation requests succeeded, reporting 5488 image-output tokens and 527 text-input tokens in total, consistent with an approximately US$0.17 pack estimate. No automatic generation retry was used.
 
-23 existing-code fault tests passed. Microphone permission denial and cancellation are verified in lifecycle tests; live amp capture, perceived guitar latency and audio/video sync still need a physical guitar test. Fullscreen controls are implemented with a viewport-filling fallback for embedded browsers that reject native fullscreen. Native browser fullscreen still needs confirmation from a normal user click in Chrome.
+29 existing-code fault tests passed. Three new low-volume regressions first failed against the old code, then passed after the microphone mapping was revised. They cover a quiet crunchy passage around −53 dBFS, gain adaptation and note accents. Additional checks cover learned room noise and sustained crunchy tones. These are synthetic fixtures; a real guitar comparison is still required. Microphone permission denial and cancellation are verified in lifecycle tests; live amp capture, perceived guitar latency and audio/video sync still need a physical guitar test. Fullscreen controls are implemented with a viewport-filling fallback for embedded browsers that reject native fullscreen. Native browser fullscreen still needs confirmation from a normal user click in Chrome.
+
+## Reactive effects
+
+The prepared AI paintings are animated with camera breathing, stronger light envelopes, moving mist, bounded note-burst particles, water/cloud refraction and foreground parallax. Forests use responsive light shafts and pollen, storms use smoke, ember trails and short lightning accents limited to at most one every 0.65 seconds, cosmos scenes use flowing auroras and glints, and cities use rain, neon washes and note-triggered puddle ripples. The same simulation is rendered into the live and recorded canvases. The reactivity revision reuses the prepared AI artwork and incurs no additional generation charges.
