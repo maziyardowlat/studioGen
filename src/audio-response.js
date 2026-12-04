@@ -35,6 +35,14 @@ export class AudioResponse {
     this.playingTime = 0;
   }
 
+  // Start from a measured room level, so steady background sound is not taken for playing.
+  adoptNoiseFloor(rms) {
+    if (!(rms > 0)) return;
+    this.noiseFloor = Math.max(.000015, rms);
+    this.reference = Math.max(this.reference, this.noiseFloor * 3);
+    this.peak = 0; this.playingTime = 0; this.attacks = []; this.noiseTime = 0;
+  }
+
   status() {
     if (this.calibration) return { phase: this.calibration.phase, seconds: Math.max(1, Math.ceil(this.calibration.duration - this.calibration.elapsed)) };
     return { phase: this.calibrated ? 'ready' : this.playingTime < 4 ? 'learning' : 'adapted' };

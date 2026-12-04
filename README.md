@@ -1,8 +1,57 @@
-# Formant — Music-reactive visual worlds
+# Formant — Your guitar is the brush
 
-A browser instrument for live guitar through an amp, captured by your MacBook microphone. Prepared scenery, local audio analysis, layered canvas animation, slow world crossfades, and local recording.
+A browser instrument for live guitar through an amp, captured by your MacBook microphone. Every note you play becomes a brush stroke, shaped by your tone. Paint on a blank canvas, or add your own murals to a mode and uncover them as you play.
 
 ## Run locally
+
+Requires Node.js 22+. No npm dependencies.
+
+```sh
+npm run dev
+```
+
+Open http://localhost:5173 in Chrome. Choose **Watch the demo** for a 42-second performance with clean, wobbling and heavy sections, or **Start microphone** and allow input access.
+
+## How playing becomes paint
+
+- **Each note starts a stroke.** Low notes land to the left and high notes to the right. Among candidate spots the emptiest wins, so strokes spread across the paper.
+- **Dynamics set the size.** Louder attacks make wider, faster strokes. A held note keeps the brush moving until it fades.
+- **Melody steers.** A rising interval bends the stroke upward and a falling one downward.
+- **Tone picks the brush.** A clean tone lays soft washes. Distortion (grit) gives separate dry bristles, sharp turns and splatter. A repeating sweep in tone colour (wobble, as from chorus, flanger or phaser) makes the stroke sway.
+- **Strums fan out.** An attack with no single clear pitch starts several brushes at once.
+
+Grit leans clean by default: it looks for a spectrum that stays dense while a note rings, and ignores pick attacks, muted strums and how busy the playing is. For an accurate reading on your own amp use **Learn my tones**, which then drives grit from your clean and distorted examples. Wobble is measured within each sustained note, so it shows on held notes and chords rather than fast runs. Pitch, grit and wobble are estimates and have only been checked with synthetic signals so far; a real guitar and amp test is still needed.
+
+## Modes and murals
+
+A mode is a named set of murals with its own colours, such as a genre or a set list. **Free paint** is always a blank canvas. Other modes start empty: choose one, click **Add murals** (or drag images onto the stage), and your strokes uncover the first mural. When it is about 90% uncovered it completes itself, and after a few seconds the next mural begins. **Next mural** or **N** skips ahead, **Clear** starts the current one again, and **Save image** downloads the picture as a PNG.
+
+There are two ways to add murals. Put images in `murals/<mode>/` in this project and they load automatically in any browser when you run `npm run dev`; each folder is a mode, and file-name order sets the uncover order (see `murals/README.md`). Or add them in the page, in which case they are stored in IndexedDB in that browser and origin only. Nothing is uploaded either way, and the hosted build does not include the murals folder. Images are cropped evenly to the 3:2 paper (1536 × 1024). Only add images you have the right to use, and take care before posting recordings that show other people's artwork or likenesses.
+
+## Recording and controls
+
+**Capture a performance** records the painting with your microphone audio as a 1280 × 720 WebM. **F** toggles fullscreen, **H** hides overlays.
+
+## Structure of the painting app
+
+- `index.html`, `src/studio.js`, `src/studio.css`: the page, wiring and styles
+- `src/pitch.js`: single-note pitch estimate
+- `src/tone-tracker.js`: note starts, grit and wobble from the audio features
+- `src/brush.js`: stroke geometry, with no drawing code
+- `src/painter.js`: pigment, mural uncovering, progress and compositing
+- `src/mural-store.js`: modes and murals in IndexedDB
+- `src/demo-performance.js`: the built-in demo
+- `tests/brush-painting.test.mjs`: tests for the above
+
+The microphone, room calibration, tone learning and recorder modules are shared with the earlier version.
+
+---
+
+# Earlier version — Music-reactive visual worlds
+
+The original app is still available at http://localhost:5173/worlds.html. Everything below describes that version.
+
+## Run the earlier version
 
 Requires Node.js 22+ (Node 24 was found on this Mac). No npm dependencies.
 
@@ -10,7 +59,7 @@ Requires Node.js 22+ (Node 24 was found on this Mac). No npm dependencies.
 npm run dev
 ```
 
-Open http://localhost:5173 in Chrome. Choose **Explore the demo** for a 60-second quiet-to-heavy performance, or **Start microphone** and allow input access. Play through an amp near the MacBook and adjust sensitivity so gentle notes register. Avoid speech processing: echo cancellation, noise suppression and automatic gain are requested off. Audio is never connected to your speakers, preventing feedback.
+Open http://localhost:5173/worlds.html in Chrome. Choose **Explore the demo** for a 60-second quiet-to-heavy performance, or **Start microphone** and allow input access. Play through an amp near the MacBook and adjust sensitivity so gentle notes register. Avoid speech processing: echo cancellation, noise suppression and automatic gain are requested off. Audio is never connected to your speakers, preventing feedback.
 
 ## Prepare actual AI artwork
 

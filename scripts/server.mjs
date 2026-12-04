@@ -1,10 +1,26 @@
 import { createServer } from 'node:http';
-import { readFile } from 'node:fs/promises';
-import { resolve, extname } from 'node:path';
+import { readFile, readdir } from 'node:fs/promises';
+import { resolve, extname, sep } from 'node:path';
 import { handleArtworkRequest } from '../server/artwork-api.js';
 try { process.loadEnvFile('.env'); } catch (error) { if(error.code !== 'ENOENT') throw error; }
 const root = resolve('.');
 const mime = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json':'application/json' };
+// Murals folder: murals/<mode>/<image>. Each folder is a mode; its images load in any browser.
+const imageTypes = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.gif': 'image/gif', '.avif': 'image/avif' };
+const muralRoot = resolve(root, 'murals');
+const safeName = name => /^[^/\\\0]+$/.test(name) && !name.startsWith('.');
+const imageType = name => imageTypes[extname(name).toLowerCase()];
+async function listMurals() {
+  let entries = [];
+  try { entries = await readdir(muralRoot, { withFileTypes: true }); } catch { return []; }
+  const folders = [];
+  for (const entry of entries) {
+    if (!entry.isDirectory() || !safeName(entry.name)) continue;
+    const files = (await readdir(resolve(muralRoot, entry.name))).filter(file => safeName(file) && imageType(file)).sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+    folders.push({ folder: entry.name, files });
+  }
+  return folders.sort((a, b) => a.folder.localeCompare(b.folder));
+}
 const server = createServer(async (req, res) => {
   try {
     const host=req.headers.host;
@@ -17,7 +33,15 @@ const server = createServer(async (req, res) => {
       res.writeHead(response.status,Object.fromEntries(response.headers));res.end(Buffer.from(await response.arrayBuffer()));return;
     }
     const path=url.pathname==='/'?'/index.html':decodeURIComponent(url.pathname);
-    if(path!=='/index.html'&&path!=='/artwork-pack.json'&&!/^\/src\/[a-z-]+\.(js|css)$/.test(path)){res.writeHead(404);res.end('Not found');return;}
+    if(path==='/murals/index.json'){res.writeHead(200,{'Content-Type':'application/json','Cache-Control':'no-cache','X-Content-Type-Options':'nosniff'});res.end(JSON.stringify(await listMurals()));return;}
+    const mural=/^\/murals\/([^/]+)\/([^/]+)$/.exec(path);
+    if(mural){
+      const file=resolve(muralRoot,mural[1],mural[2]);
+      if(!safeName(mural[1])||!safeName(mural[2])||!imageType(mural[2])||!file.startsWith(muralRoot+sep)){res.writeHead(404);res.end('Not found');return;}
+      let body;try{body=await readFile(file);}catch{res.writeHead(404);res.end('Not found');return;}
+      res.writeHead(200,{'Content-Type':imageType(mural[2]),'Cache-Control':'no-cache','X-Content-Type-Options':'nosniff'});res.end(body);return;
+    }
+    if(path!=='/index.html'&&path!=='/worlds.html'&&path!=='/artwork-pack.json'&&!/^\/src\/[a-z-]+\.(js|css)$/.test(path)){res.writeHead(404);res.end('Not found');return;}
     res.writeHead(200, { 'Content-Type': mime[extname(path)], 'Cache-Control': 'no-cache','X-Content-Type-Options':'nosniff' });
     res.end(await readFile(resolve(root,path==='/artwork-pack.json'?'public/artwork-pack.json':'.'+path)));
   } catch { if(!res.headersSent)res.writeHead(500);res.end('Request could not be completed.'); }

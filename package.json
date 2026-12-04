@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "A local audio-reactive visual instrument for live guitar.",
+  "description": "A local visual instrument where live guitar paints and uncovers murals.",
   "scripts": {
     "dev": "node scripts/server.mjs",
     "build": "node scripts/build.mjs",
