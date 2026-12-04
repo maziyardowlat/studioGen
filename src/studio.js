@@ -6,7 +6,9 @@ import { ToneTracker, idleTone } from './tone-tracker.js';
 import { BrushEngine } from './brush.js';
 import { Painter, PALETTES, fitToPaper } from './painter.js';
 import { DemoPerformance, DEMO_SECONDS } from './demo-performance.js';
-import { MuralStore, FREE_MODE } from './mural-store.js';
+import { MuralStore, FREE_MODE, SKY_MODE } from './mural-store.js';
+import { SkyScene, SessionProfile } from './sky.js';
+import { SkyView } from './sky-view.js';
 
 const $ = id => document.getElementById(id);
 function el(tag, props = {}, ...children) {
@@ -22,9 +24,18 @@ function el(tag, props = {}, ...children) {
 }
 const mic = new Microphone(), tracker = new ToneTracker(), brush = new BrushEngine(), store = new MuralStore();
 const painter = new Painter($('paint-canvas'));
+const sky = new SkyScene(), skyView = new SkyView(sky), profile = new SessionProfile();
 const urls = new Map();
 let source = 'idle', sensitivity = 1, brushSize = 1, ready = false, starting = false, demo = null, recording = null;
 let ambient = null;
+// Generated pictures of how a living-sky session is being played. They cost money, so `plan`
+// is only ever set by the player choosing it:
+//  · once: one picture, painted in the background and held back until the playing stops
+//  · live: a new picture every few seconds of playing, each shown as soon as it arrives,
+//          until LIVE.cap pictures have been asked for
+// Either way the plan switches itself off when its pictures are spent or a request fails.
+const LIVE = { first: 5, gap: 5, cap: 60 };
+const keepsake = { available: false, prices: { low: 0, medium: 0 }, model: '', plan: 'off', busy: false, waiting: null, shown: false, count: 0, since: 0 };
 let modes = [], mode = null, muralIndex = 0, loadToken = 0, completedAt = 0, advancing = false, deleteArmed = false;
 const toneSetup = new ToneSetup(mic, () => ({ source, ready, starting, recording: Boolean(recording?.active), generating: false }), startMic, updateControls);
 
@@ -39,7 +50,7 @@ async function startMic() {
   starting = true; clearError(); updateControls();
   try {
     if (await mic.start()) {
-      source = 'mic'; demo = null; tracker.reset(); brush.reset(); ambient = { elapsed: 0, samples: [] };
+      source = 'mic'; demo = null; tracker.reset(); brush.reset(); profile.reset(); ambient = { elapsed: 0, samples: [] };
       mic.stream.getAudioTracks()[0].addEventListener('ended', () => {
         if (source !== 'mic') return;
         source = 'idle'; recording?.stop(); mic.stop();
@@ -54,12 +65,14 @@ async function toggleDemo() {
   if (mic.response.toneLearning.capture) { showError('Finish or close tone setup before changing the audio source.'); return; }
   if (recording?.active) { showError('Stop your recording before changing the audio source.'); return; }
   if (source === 'demo') { source = 'idle'; demo = null; }
-  else { await mic.stop(); source = 'demo'; demo = new DemoPerformance(); brush.reset(); clearError(); }
+  else { await mic.stop(); source = 'demo'; demo = new DemoPerformance(); brush.reset(); profile.reset(); clearError(); }
   updateControls();
 }
 
 // ── Modes and murals ──────────────────────────────────────────────────────────
 const murals = () => mode?.images || [];
+const scenic = () => mode?.id === SKY_MODE;
+const builtIn = item => item.id === FREE_MODE || item.id === SKY_MODE;
 function thumbnail(image) {
   if (image.url) return image.url;
   if (!urls.has(image.id)) urls.set(image.id, URL.createObjectURL(image.blob));
@@ -94,11 +107,12 @@ async function selectMode(id) {
   const keepPainting = !painter.image && painter.pending === undefined && !next.images.length;
   mode = next; deleteArmed = false;
   painter.palette = PALETTES[mode.palette] || PALETTES.meadow;
+  painter.scene = scenic() ? skyView : null; brush.reset();
   try { localStorage.setItem('formant-mode', mode.id); } catch { /* The choice simply is not remembered. */ }
   if (keepPainting) { muralIndex = 0; renderModes(); updateControls(); } else await showMural(0);
 }
 async function addMurals(files) {
-  if (!mode || mode.id === FREE_MODE) { showError('Free paint is a blank canvas. Pick or create another mode, then add images to it.'); return; }
+  if (!mode || builtIn(mode)) { showError(`${mode?.name || 'This mode'} does not take murals. Pick or create another mode, then add images to it.`); return; }
   const added = [];
   let skipped = 0;
   for (const file of files) {
@@ -138,6 +152,43 @@ async function setPalette(name) {
   mode.palette = name; painter.palette = PALETTES[name];
   await save(mode); renderModes();
 }
+
+// ── Keepsake ──────────────────────────────────────────────────────────────────
+// Once a session has shown how it is being played, one picture is painted in the background
+// from five descriptive words (never audio). It is held back until the playing stops.
+async function requestKeepsake() {
+  const live = keepsake.plan === 'live', words = profile.describe();
+  keepsake.busy = true; keepsake.since = 0; keepsake.count++;
+  // A single keepsake spends its one request here. Repainting starts listening afresh for the
+  // next picture, and stops by itself after the last one it is allowed.
+  if (!live || keepsake.count >= LIVE.cap) keepsake.plan = 'off';
+  if (live) profile.reset();
+  renderModes();
+  try {
+    const response = await fetch('/api/artwork/session', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ profile: words, quality: live ? 'low' : 'medium', costConfirmed: true }) });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok || typeof result.dataURL !== 'string') throw new Error(result.error || 'The picture could not be painted.');
+    const bitmap = await createImageBitmap(await (await fetch(result.dataURL)).blob());
+    const image = fitToPaper(bitmap, bitmap.width, bitmap.height); bitmap.close?.();
+    if (live) { skyView.showKeepsake(image, 2.5); keepsake.shown = true; } else keepsake.waiting = image;
+  } catch (error) {
+    keepsake.plan = 'off';
+    showError(`${error.message || 'The picture could not be painted.'} Nothing was retried${live ? ' and repainting has stopped' : ''}. Choose it again if you want another attempt.`);
+  }
+  keepsake.busy = false;
+  renderModes();
+}
+// Half-cent pictures need a third decimal, or the first few would all read as one cent.
+const dollars = amount => `US$${amount.toFixed(amount < .1 ? 3 : 2)}`;
+function keepsakeText() {
+  if (!scenic()) return '';
+  const spent = `${keepsake.count} painted · about ${dollars(keepsake.count * keepsake.prices.low)}`;
+  if (keepsake.plan === 'live') return keepsake.busy ? `Painting picture ${keepsake.count} of up to ${LIVE.cap}…` : keepsake.count ? `${spent} · next after a few seconds of playing` : source === 'idle' ? 'Repainting on · start playing' : 'Repainting on · first picture after a few seconds of playing';
+  if (keepsake.busy) return keepsake.count > 1 ? `Painting picture ${keepsake.count}, the last…` : 'Painting your keepsake in the background…';
+  if (keepsake.waiting) return 'Keepsake ready · it arrives when you stop playing';
+  if (keepsake.plan === 'once') return source === 'idle' ? 'Keepsake on · start playing' : 'Keepsake on · listening to how you play';
+  return keepsake.shown ? keepsake.count > 1 ? `${spent} · Save image keeps this one` : 'Your keepsake · Save image to keep it' : '';
+}
 const swatch = (name, selected, onclick) => el('button', { class: 'swatch', type: 'button', title: PALETTES[name].name, 'aria-label': `${PALETTES[name].name} colours`, 'aria-pressed': String(selected), onclick },
   ...PALETTES[name].hex.slice(1, 4).map(color => el('i', { style: `background:${color}` })));
 
@@ -148,20 +199,29 @@ function renderModes() {
     const count = item.images.length;
     const card = el('button', { class: 'mode-card', 'aria-pressed': String(item === mode), onclick: () => selectMode(item.id) },
       el('span', { class: 'stripe' }, ...(PALETTES[item.palette] || PALETTES.meadow).hex.map(color => el('i', { style: `background:${color}` }))),
-      el('div', {}, el('h3', { text: item.name }), el('p', { text: item.id === FREE_MODE ? 'Blank canvas' : count ? `${count} mural${count > 1 ? 's' : ''}` : 'No murals yet' })));
+      el('div', {}, el('h3', { text: item.name }), el('p', { text: item.id === FREE_MODE ? 'Blank canvas' : item.id === SKY_MODE ? 'Your playing is the weather' : count ? `${count} mural${count > 1 ? 's' : ''}` : 'No murals yet' })));
     if (count) card.style.backgroundImage = `url(${thumbnail(item.images[0])})`;
+    else if (item.id === SKY_MODE) card.style.backgroundImage = 'linear-gradient(#1f2c54,#46557f 45%,#a9788a 75%,#f6cf94)';
     grid.append(card);
   }
   grid.append(el('button', { class: 'mode-card new', text: '+ New mode', onclick: () => { $('mode-name').value = ''; renderPaletteChoice('dusk'); $('mode-dialog').showModal(); } }));
 
-  const free = mode.id === FREE_MODE, list = murals();
-  const actions = el('div', { class: 'detail-actions' },
-    el('div', { class: 'swatches' }, ...Object.keys(PALETTES).map(name => swatch(name, name === mode.palette, () => setPalette(name)))));
+  const free = builtIn(mode), list = murals();
+  const actions = el('div', { class: 'detail-actions' });
+  if (!scenic()) actions.append(el('div', { class: 'swatches' }, ...Object.keys(PALETTES).map(name => swatch(name, name === mode.palette, () => setPalette(name)))));
+  else if (keepsake.available) {
+    const choice = el('select', { id: 'keepsake-plan', onchange: event => { keepsake.plan = event.target.value; keepsake.count = keepsake.busy ? 1 : 0; if (keepsake.plan !== 'off') clearError(); } },
+      el('option', { value: 'off', text: 'Off' }),
+      el('option', { value: 'once', text: `One keepsake at the end · about ${dollars(keepsake.prices.medium)}` }),
+      el('option', { value: 'live', text: `Repaint as I play · up to ${LIVE.cap}, about ${dollars(LIVE.cap * keepsake.prices.low)}` }));
+    choice.value = keepsake.plan;
+    actions.append(el('label', { class: 'keepsake-choice', for: 'keepsake-plan' }, el('span', { text: 'Painted sky' }), choice));
+  }
   if (!free) actions.append(el('button', { class: 'add', text: 'Add murals', onclick: () => $('mural-input').click() }));
   if (!free && !mode.folder) actions.append(el('button', { class: 'danger', text: deleteArmed ? 'Click again to delete' : 'Delete mode', onclick: deleteMode }));
   const detail = $('mode-detail');
   detail.replaceChildren(el('div', { class: 'detail-head' },
-    el('div', {}, el('h3', { text: mode.name }), el('p', { text: free ? 'Paint on a blank canvas. The colours follow your notes.' : list.length ? `Your playing uncovers these in order. Click one to start from it.${mode.folder ? ` Images in murals/${mode.folder} load automatically.` : ''}` : 'No murals yet. Without one, this mode paints on a blank canvas.' })),
+    el('div', {}, el('h3', { text: mode.name }), el('p', { text: scenic() ? 'A still evening sky that your playing adds to. Soft, clean notes bring out stars, louder ones roll in clouds, and distortion builds a storm with rain and lightning. Chorus or flanger lights an aurora. Stop, and it clears.' : free ? 'Paint on a blank canvas. The colours follow your notes.' : list.length ? `Your playing uncovers these in order. Click one to start from it.${mode.folder ? ` Images in murals/${mode.folder} load automatically.` : ''}` : 'No murals yet. Without one, this mode paints on a blank canvas.' })),
     actions));
   if (list.length) detail.append(el('div', { class: 'mural-strip' }, ...list.map((image, index) => el('div', { class: index === muralIndex ? 'mural current' : 'mural' },
     el('img', { src: thumbnail(image), alt: '' }),
@@ -169,6 +229,9 @@ function renderModes() {
     el('span', { class: 'order', text: String(index + 1) }),
     image.folder ? null : el('button', { class: 'remove', 'aria-label': `Remove mural ${index + 1}: ${image.name}`, text: '×', onclick: () => removeMural(image.id) })))));
   else if (!free) detail.append(el('p', { class: 'mode-note', text: 'Add one or more images, or drag them onto the stage. They are kept in this browser only.' }));
+  if (scenic()) detail.append(el('p', { class: 'mode-note', text: keepsake.available
+    ? `Painted sky adds pictures made by ${keepsake.model} to match how you play; each is one paid request. “One keepsake” paints a single finished picture after about 20 seconds of playing and fades it in when you stop. “Repaint as I play” asks for a quicker, rougher picture every few seconds for as long as notes keep coming, each one replacing the last as the backdrop, and stops by itself after ${LIVE.cap}. How often they arrive depends on how long each takes to paint. Only five descriptive words are sent, such as “heavy” or “slow”, never audio. It switches itself off when its pictures are used up or a request fails.`
+    : 'The sky can also be repainted as you play, or finished with a painted keepsake. That needs an OpenAI API key on the server: set OPENAI_API_KEY in .env and restart.' }));
 }
 let chosenPalette = 'dusk';
 function renderPaletteChoice(name) {
@@ -193,9 +256,16 @@ function updateControls() {
   const list = murals();
   $('stage-label').textContent = mode ? mode.name.toUpperCase() + (list.length ? ` · MURAL ${muralIndex + 1} OF ${list.length}` : '') : '';
   $('reveal').hidden = !list.length; $('next-button').hidden = list.length < 2;
+  stage.classList.toggle('scenic', scenic());
+  $('stage-hint').textContent = scenic() ? 'Play a note. Change the weather.' : 'Play a note. Leave a mark.';
+  $('clear-button').title = scenic() ? 'Clear the sky and start again' : 'Start this canvas again';
   $('fullscreen-button').textContent = expanded() ? 'Exit fullscreen' : 'Fullscreen';
 }
-function clearCanvas() { painter.clear(); brush.reset(); }
+function clearCanvas() {
+  if (!scenic()) { painter.clear(); brush.reset(); return; }
+  sky.reset(); skyView.clearKeepsake();
+  keepsake.shown = false;
+}
 async function savePainting() {
   const blob = await painter.snapshot();
   if (!blob) { showError('The painting could not be saved as an image.'); return; }
@@ -253,7 +323,7 @@ async function loadFolderMurals() {
   if (!Array.isArray(folders)) return;
   for (const { folder, files } of folders) {
     const key = slug(String(folder));
-    if (!key || key === FREE_MODE || !Array.isArray(files) || !files.length) continue;
+    if (!key || key === FREE_MODE || key === SKY_MODE || !Array.isArray(files) || !files.length) continue;
     let target = modes.find(item => item.id === key) || modes.find(item => item.id !== FREE_MODE && slug(item.name) === key);
     if (!target) {
       const name = /[A-Z ]/.test(folder) ? folder : folder.replace(/[-_]+/g, ' ').replace(/^./, letter => letter.toUpperCase());
@@ -271,11 +341,19 @@ let remembered = null;
 try { remembered = localStorage.getItem('formant-mode'); } catch { /* Start from the first mode. */ }
 mode = modes.find(item => item.id === remembered) || modes[0];
 painter.palette = PALETTES[mode.palette] || PALETTES.meadow;
+painter.scene = scenic() ? skyView : null;
 await showMural(0, true);
 recording = new Recorder(painter, mic, () => source);
 ready = true; updateControls();
 const readyText = persistent ? 'Paper ready' : 'Paper ready · murals will not be kept after a reload in this browser';
 $('footer-status').textContent = readyText;
+// Ask whether the server can paint keepsakes. This reads configuration only and spends nothing.
+fetch('/api/artwork/config').then(response => response.ok ? response.json() : null).then(config => {
+  if (!config?.configured) return;
+  keepsake.available = true; keepsake.model = config.model;
+  keepsake.prices = { low: Number(config.sessionPrices?.low) || 0, medium: Number(config.sessionPrices?.medium) || 0 };
+  renderModes();
+}).catch(() => { /* Without the server the sky simply has no keepsake option. */ });
 
 // ── Frame loop ────────────────────────────────────────────────────────────────
 const env = { size: 1, pull: .85, coverage: (x, y) => painter.coverage(x, y), sparse: (count, random) => painter.image ? painter.sparse(count, random) : [], mark: (x, y) => painter.mark(x, y) };
@@ -308,7 +386,21 @@ function frame(now) {
   }
   // Murals use a finer brush so one lasts about a song rather than a few bars.
   env.size = brushSize * (painter.image ? .6 : 1); env.pull = painter.image ? .3 : .85;
-  const marks = brush.update(tone, dt, env);
+  const scene = scenic();
+  if (scene) {
+    sky.update(tone, dt); skyView.update(dt);
+    if (source !== 'idle') profile.update(tone, dt);
+    keepsake.since += dt;
+    if (!keepsake.busy && source !== 'idle') {
+      if (keepsake.plan === 'once' && profile.ready) requestKeepsake();
+      // Repainting: the next picture is asked for once the last has landed, at least a few seconds
+      // on, and only while notes are still coming. It describes the playing since the last request.
+      else if (keepsake.plan === 'live' && keepsake.since >= LIVE.gap && profile.quiet < 2 && profile.enough(LIVE.first, 3)) requestKeepsake();
+    }
+    // A single keepsake waits for the end: the session stopping, or a few seconds of silence.
+    if (keepsake.waiting && (source === 'idle' || profile.quiet > 4)) { skyView.showKeepsake(keepsake.waiting); keepsake.waiting = null; keepsake.shown = true; }
+  }
+  const marks = scene ? [] : brush.update(tone, dt, env);
   if (!painter.complete && !painter.finishing) painter.apply(marks);
   painter.render(brush, dt, recording?.active ? recording.canvas : null);
 
@@ -339,7 +431,9 @@ function frame(now) {
       $('reveal-fill').style.width = `${painter.complete ? 100 : percent}%`;
       $('reveal-text').textContent = painter.pending !== undefined ? 'Next mural' : painter.complete ? final ? 'Uncovered · Clear to play it again' : 'Uncovered · next mural coming' : `${percent}% uncovered`;
     }
-    $('stage-center').classList.toggle('hidden', live || !painter.blank);
+    const note = keepsakeText();
+    $('keepsake').hidden = !note; $('keepsake-text').textContent = note;
+    $('stage-center').classList.toggle('hidden', live || (scene ? sky.touched || keepsake.shown : !painter.blank));
     if (demo) $('demo-progress').firstElementChild.style.width = `${demo.time / DEMO_SECONDS * 100}%`;
     recording?.updateTimer(); toneSetup.update();
     $('footer-status').textContent = live && painter.fps ? `${readyText} · ${painter.fps} fps` : readyText;

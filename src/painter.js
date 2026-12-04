@@ -37,7 +37,7 @@ export class Painter {
     this.probe = layer(COLUMNS, ROWS); this.probeContext = this.probe.getContext('2d', { willReadFrequently: true });
     this.paper = this.makePaper();
     this.grid = new Float32Array(COLUMNS * ROWS); this.progress = 0; this.probeTime = 0; this.marked = false;
-    this.image = null; this.ghost = null; this.pending = undefined; this.fade = 1;
+    this.image = null; this.ghost = null; this.pending = undefined; this.fade = 1; this.scene = null;
     this.palette = PALETTES.meadow; this.finishing = 0; this.complete = false; this.engine = null;
     this.frames = 0; this.fps = 0; this.fpsTime = 0;
     // The recorder was written for the earlier renderer; these keep its interface satisfied.
@@ -184,6 +184,8 @@ export class Painter {
     c.fillStyle = '#0a0d0c'; c.fillRect(0, 0, w, h);
     c.setTransform(scale, 0, 0, scale, (w - W * scale) / 2, (h - H * scale) / 2);
     c.drawImage(this.paper, 0, 0);
+    // A scene (the living sky) takes the paper's place and draws itself; the ink waits underneath.
+    if (this.scene) { this.scene.draw(c, effects); c.restore(); return; }
     if (this.image) {
       // A dim, blurred hint of the mural so the paper feels like it is hiding something.
       c.globalAlpha = this.fade * .09; c.imageSmoothingEnabled = true; c.imageSmoothingQuality = 'high';

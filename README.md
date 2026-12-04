@@ -10,7 +10,7 @@ Requires Node.js 22+. No npm dependencies.
 npm run dev
 ```
 
-Open http://localhost:5173 in Chrome. Choose **Watch the demo** for a 42-second performance with clean, wobbling and heavy sections, or **Start microphone** and allow input access.
+Open http://localhost:5173 in Chrome. Choose **Watch the demo** for a 42-second performance with clean, wobbling and heavy sections, or **Start microphone** and allow input access. Pick **Living sky** under the stage to have the same playing change the weather over a still backdrop.
 
 ## How playing becomes paint
 
@@ -28,6 +28,35 @@ A mode is a named set of murals with its own colours, such as a genre or a set l
 
 There are two ways to add murals. Put images in `murals/<mode>/` in this project and they load automatically in any browser when you run `npm run dev`; each folder is a mode, and file-name order sets the uncover order (see `murals/README.md`). Or add them in the page, in which case they are stored in IndexedDB in that browser and origin only. Nothing is uploaded either way, and the hosted build does not include the murals folder. Images are cropped evenly to the 3:2 paper (1536 × 1024). Only add images you have the right to use, and take care before posting recordings that show other people's artwork or likenesses.
 
+## Living sky
+
+**Living sky** is a built-in mode with no murals. The backdrop is a still evening sky over hills, painted once and never regenerated. Your playing adds everything else, and when you stop it clears back to the plain backdrop.
+
+- **Soft, clean notes light stars.** Pitch places them, low notes to the left and high notes to the right. A held note keeps its star or cloud growing a little.
+- **Louder clean playing rolls in pale clouds.** A strum scatters several across the sky.
+- **Intensity builds a storm.** Loudness and grit together are followed over a few seconds, so the storm arrives and leaves gradually. Clouds darken and thicken, rain starts at moderate intensity, and hard attacks in a full storm throw lightning. Loudness alone never brings rain; that takes grit.
+- **Wobble lights an aurora** and picks up the wind, which also slants the rain.
+
+Lightning is limited to one strike every 0.65 seconds and lifts the picture only slightly; there is no full-screen flash. **Clear** resets the sky. **Save image** and recording work as in the other modes.
+
+### Painted sky (optional, paid)
+
+With `OPENAI_API_KEY` set on the server (copy `.env.example` to `.env`, add the key, restart `npm run dev`), Living sky shows a **Painted sky** choice. It is off until you pick one of the two plans, and each plan switches itself off again when its pictures are used up or a request fails.
+
+Both plans sum up the playing in five words, one each for tone (clean, crunchy, heavy), loudness, pace, motion and register, and ask for a picture of the same evening scene with weather to match. Only those five words are sent. The server builds the prompt from fixed phrases, so no audio, no measurements and no free text leave the browser. A shown picture becomes the backdrop, and the live clouds, rain and lightning carry on in front of it.
+
+- **One keepsake at the end.** After about 20 seconds of playing, one medium-quality picture is painted in the background. It fades in when you stop the session or pause for a few seconds. One request, about US$0.04.
+- **Repaint as I play.** A low-quality picture is asked for after the first 5 seconds of playing, and again each time one lands, at least 5 seconds apart and only while notes keep coming. Each describes the playing since the previous request, so the pictures follow a change of style, and each crossfades over the last. It stops by itself after 60 pictures, about US$0.30 at about half a cent each.
+
+Things to know before relying on it:
+
+- Five seconds is the shortest gap, not a promise. Only one picture is painted at a time, so the real pace is however long the model takes per image, which has not been measured here. The stage shows how many have been painted and the running estimate.
+- The single keepsake covers what was played up to the moment of its request. If the style changes a lot afterwards, it reflects the earlier part.
+- Prices are estimates from `SESSION_PRICES` in `server/artwork-api.js`, plus prompt tokens, and are not a billing cap. The low-quality figure comes from OpenAI's table of historical prices for this model and should be checked against your usage page after a first session.
+- OpenAI's model page lists `gpt-image-2` as deprecated. `IMAGE_MODEL` in `server/artwork-api.js` is the one place to change it.
+- A failure is never retried automatically, and it turns the plan off.
+- Both plans have been tested against a stand-in image provider only. No real image has been generated through this path yet, so how the pictures look, and how well they match the built-in sky, is unchecked.
+
 ## Recording and controls
 
 **Capture a performance** records the painting with your microphone audio as a 1280 × 720 WebM. **F** toggles fullscreen, **H** hides overlays.
@@ -40,8 +69,10 @@ There are two ways to add murals. Put images in `murals/<mode>/` in this project
 - `src/brush.js`: stroke geometry, with no drawing code
 - `src/painter.js`: pigment, mural uncovering, progress and compositing
 - `src/mural-store.js`: modes and murals in IndexedDB
+- `src/sky.js`: the living sky's weather and the session summary, with no drawing code
+- `src/sky-view.js`: the still backdrop and the drawing of what playing adds
 - `src/demo-performance.js`: the built-in demo
-- `tests/brush-painting.test.mjs`: tests for the above
+- `tests/brush-painting.test.mjs`, `tests/living-sky.test.mjs`: tests for the above
 
 The microphone, room calibration, tone learning and recorder modules are shared with the earlier version.
 

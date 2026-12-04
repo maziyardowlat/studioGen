@@ -1,8 +1,12 @@
 // Modes and their murals live in IndexedDB in this browser. Nothing is uploaded anywhere.
 const DATABASE = 'formant-studio', STORE = 'modes';
 export const FREE_MODE = 'free';
+// The living sky is a built-in scene, not a set of murals: a still backdrop the playing adds weather to.
+export const SKY_MODE = 'living-sky';
+const BUILT_IN = [FREE_MODE, SKY_MODE];
 export const defaultModes = () => [
   { id: FREE_MODE, name: 'Free paint', palette: 'meadow', images: [], order: 0 },
+  { id: SKY_MODE, name: 'Living sky', palette: 'dusk', images: [], order: .5 },
   { id: 'soft-hip-hop', name: 'Soft hip hop', palette: 'dusk', images: [], order: 1 },
   { id: 'metal', name: 'Metal', palette: 'ember', images: [], order: 2 },
 ];
@@ -23,7 +27,8 @@ export class MuralStore {
     if (!this.database) return defaultModes();
     let modes = await request(this.database.transaction(STORE).objectStore(STORE).getAll());
     if (!modes.length) { modes = defaultModes(); for (const mode of modes) await this.put(mode); }
-    if (!modes.some(mode => mode.id === FREE_MODE)) { const free = defaultModes()[0]; await this.put(free); modes.push(free); }
+    // Built-in modes are restored if missing, which also adds new ones to a browser that already has modes saved.
+    for (const builtIn of defaultModes().filter(mode => BUILT_IN.includes(mode.id))) if (!modes.some(mode => mode.id === builtIn.id)) { await this.put(builtIn); modes.push(builtIn); }
     return modes.sort((a, b) => a.order - b.order);
   }
   async put(mode) {
@@ -31,7 +36,7 @@ export class MuralStore {
     await request(this.database.transaction(STORE, 'readwrite').objectStore(STORE).put(mode));
   }
   async remove(id) {
-    if (!this.database || id === FREE_MODE) return;
+    if (!this.database || BUILT_IN.includes(id)) return;
     await request(this.database.transaction(STORE, 'readwrite').objectStore(STORE).delete(id));
   }
 }

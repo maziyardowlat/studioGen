@@ -3,7 +3,7 @@ import { clamp } from './engine.js';
 export const PAPER = { width: 1536, height: 1024 };
 const TAU = Math.PI * 2;
 const wrap = angle => { while (angle > Math.PI) angle -= TAU; while (angle < -Math.PI) angle += TAU; return angle; };
-function seeded(seed) {
+export function seeded(seed) {
   let state = seed >>> 0;
   return () => {
     state = state + 0x6D2B79F5 | 0;
