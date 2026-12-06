@@ -76,6 +76,10 @@ Things to know before relying on it:
 
 The microphone, room calibration, tone learning and recorder modules are shared with the earlier version.
 
+## Lab
+
+Four experiments on other things playing could paint (fractals, style presets, a still scene with pop-ins, data with no prompt) are at http://localhost:5173/lab.html while `npm run dev` is running. They are local only and paint nothing with a model unless `LAB_PAID=on` is set. See [lab/README.md](lab/README.md).
+
 ---
 
 # Earlier version — Music-reactive visual worlds

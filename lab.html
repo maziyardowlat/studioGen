@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#131615" />
+  <meta name="robots" content="noindex" />
+  <title>Formant Lab — experiments</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48'%3E%3Crect width='48' height='48' rx='12' fill='%23131615'/%3E%3Cpath d='M10 31V17m7 21V10m7 31V7m7 28V13m7 17V18' stroke='%23b78cf0' stroke-width='3' stroke-linecap='round'/%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="/src/studio.css" />
+  <link rel="stylesheet" href="/lab/lab.css" />
+  <script type="module" src="/lab/lab.js"></script>
+</head>
+<body>
+  <header class="site-header">
+    <a class="brand" href="/" aria-label="Back to the Formant studio"><span class="brand-symbol" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>formant<span class="brand-period">.</span></a>
+    <span class="brand-descriptor">LAB · FOUR EXPERIMENTS</span>
+    <div class="header-right"><span class="privacy"><span class="status-dot"></span> <span id="paid-status">Stand-in pictures only · nothing here is painted by a model</span></span><a class="back-link" href="/">← Studio</a></div>
+  </header>
+  <main>
+    <div class="studio-grid">
+      <section class="stage" id="stage" aria-label="Experiment stage">
+        <canvas id="paint-canvas" aria-label="Picture made by your playing"></canvas>
+        <div class="stage-top">
+          <span class="pill" id="stage-label">LAB</span>
+          <span class="pill live" id="stage-live"><i></i><span id="stage-live-text">READY</span></span>
+        </div>
+        <div class="stage-center" id="stage-center"><p id="stage-hint">Play a note.</p><span>Start your microphone, watch the demo, or play the keys A S D F G H J K</span></div>
+        <div class="stage-bottom">
+          <div class="reveal" id="stage-note" role="status" hidden><span id="stage-note-text"></span></div>
+          <div class="stage-actions">
+            <button id="clear-button" title="Start this experiment again">Clear</button>
+            <button id="save-button" title="Download the picture as an image">Save image</button>
+            <button id="hide-button" title="Hide overlays">Hide</button>
+            <button id="fullscreen-button">Fullscreen</button>
+          </div>
+        </div>
+        <button id="show-button" class="show-button">Show controls</button>
+      </section>
+      <aside class="panel" aria-label="Session controls">
+        <div class="eyebrow">YOUR SESSION</div>
+        <div class="status"><span class="status-dot" id="listening-dot"></span><span id="listening-status" role="status">Ready when you are</span></div>
+        <div class="row-label"><span>INPUT LEVEL</span><span id="level-value">— dB</span></div>
+        <div class="bar" id="level-meter" role="meter" aria-label="Input level" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><span></span></div>
+        <button class="primary" id="mic-button">Start microphone</button>
+        <button class="secondary" id="demo-button">Watch the demo</button>
+        <label class="check"><input id="demo-loop" type="checkbox" checked /> Keep the demo looping</label>
+        <div class="demo-progress" id="demo-progress" hidden><span></span></div>
+        <div class="input-error" id="input-error" role="alert" hidden></div>
+        <hr />
+        <div class="eyebrow">NO GUITAR TO HAND</div>
+        <p class="keys-hint">Play notes on the keys <kbd>A</kbd>–<kbd>L</kbd> and <kbd>Q</kbd>–<kbd>P</kbd>. <kbd>Space</kbd> strums. Hold a key to hold the note.</p>
+        <div class="row-label"><label for="key-level">Loudness</label><span id="key-level-value">0.50</span></div>
+        <input id="key-level" type="range" min="0.1" max="1" step="0.05" value="0.5" />
+        <div class="row-label"><label for="key-grit">Grit</label><span id="key-grit-value">0.00</span></div>
+        <input id="key-grit" type="range" min="0" max="1" step="0.05" value="0" />
+        <div class="row-label"><label for="key-wobble">Wobble</label><span id="key-wobble-value">0.00</span></div>
+        <input id="key-wobble" type="range" min="0" max="1" step="0.05" value="0" />
+        <hr />
+        <div class="eyebrow">WHAT THE EXPERIMENTS HEAR</div>
+        <div class="tone-note"><b id="note-value">—</b><span id="tone-word">Waiting for a note</span></div>
+        <div class="row-label"><span>INTENSITY</span><span>loudness · grit · pace</span></div><div class="bar" id="intensity-meter"><span></span></div>
+        <div class="row-label"><span>GRIT</span><span>distortion</span></div><div class="bar" id="grit-meter"><span></span></div>
+        <div class="row-label"><span>WOBBLE</span><span>chorus · flanger</span></div><div class="bar" id="wobble-meter"><span></span></div>
+      </aside>
+    </div>
+    <section class="modes" aria-labelledby="experiments-heading">
+      <div class="modes-heading"><h2 id="experiments-heading">Pick an experiment.</h2><span>The same playing drives all four. Switch between them while the demo runs.</span></div>
+      <div class="mode-grid" id="experiment-grid"></div>
+      <div class="mode-detail" id="experiment-detail"></div>
+    </section>
+    <footer class="studio-footer"><span><span class="status-dot"></span><span id="footer-status">Getting ready…</span></span><a href="/">Back to the studio ↗</a></footer>
+  </main>
+</body>
+</html>
