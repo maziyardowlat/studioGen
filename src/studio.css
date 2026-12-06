@@ -16,6 +16,7 @@ hr{border:0;border-top:1px solid var(--line);margin:18px 0}
 .brand-symbol i:nth-child(2){height:26px}.brand-symbol i:nth-child(3){height:33px}.brand-symbol i:nth-child(4){height:22px}.brand-symbol i:nth-child(5){height:11px}
 .brand-descriptor{font-size:9px;letter-spacing:2px;color:var(--muted);border-left:1px solid var(--line);padding-left:20px}
 .header-right{margin-left:auto;display:flex;align-items:center;gap:22px}
+.lab-link{font-size:12px;color:#dfe4d6;border:1px solid #3a3f35;border-radius:20px;padding:7px 14px;white-space:nowrap}.lab-link:hover{border-color:var(--accent);color:var(--accent)}
 .privacy{font-size:11px;color:#a8ada4;display:flex;align-items:center;gap:8px}
 .status-dot{display:inline-block;width:6px;height:6px;border-radius:50%;background:#6f7768;flex-shrink:0}
 .privacy .status-dot,.studio-footer .status-dot{background:#c2d599}

@@ -566,3 +566,63 @@ test('with Spotify keys the artist comes from Spotify, and iTunes covers what it
   assert.ok(down.note);
   assert.ok(Object.values(LAB_PRICES).every(price => price > 0 && price < .05));
 });
+
+// ── The spending limit on real pictures ───────────────────────────────────────
+const paidEnv = extra => ({ OPENAI_API_KEY: 'k', LAB_PAID: 'on', ...extra });
+const paintStyle = (env, send, ledger) => handleLabRequest(post({ kind: 'style', style: 'anime', profile, paid: true }), env, send, ledger);
+
+test('real pictures stop at the limit and the provider is not asked again', async () => {
+  const ledger = { spent: 0, pictures: 0 }, calls = [], env = paidEnv({ LAB_BUDGET: '0.012' });
+  for (let i = 0; i < 2; i++) assert.equal((await paintStyle(env, provider(calls), ledger)).status, 200);
+  const refused = await paintStyle(env, never, ledger), result = await refused.json();
+  assert.equal(refused.status, 402);
+  assert.equal(calls.length, 2);
+  assert.deepEqual([result.spent, result.pictures, result.budget], [.01, 2, .012]);
+  assert.ok(!result.dataURL);
+  // A dry run is still answered at the limit, and the page can read the count.
+  const dry = await (await handleLabRequest(post({ kind: 'style', style: 'anime', profile }), env, never, ledger)).json();
+  assert.equal(dry.dryRun, true);
+  const config = await (await handleLabRequest(new Request(origin + '/api/lab/config'), env, never, ledger)).json();
+  assert.deepEqual([config.spent, config.pictures, config.budget], [.01, 2, .012]);
+});
+
+test('each kind of picture is counted at its own price', async () => {
+  const ledger = { spent: 0, pictures: 0 }, calls = [], env = paidEnv({});
+  await paintStyle(env, provider(calls), ledger);
+  await handleLabRequest(post({ kind: 'asset', style: 'anime', asset: 'bird', paid: true }), env, provider(calls), ledger);
+  const last = await (await handleLabRequest(post({ kind: 'data', data: { notes: 3 }, paid: true }), env, provider(calls), ledger)).json();
+  assert.equal(last.spent, Number((LAB_PRICES.style + LAB_PRICES.asset + LAB_PRICES.data).toFixed(4)));
+  assert.equal(last.pictures, 3);
+  assert.equal(last.budget, 1);
+});
+
+test('a refused or unreachable request is not counted, but a timed-out one is', async () => {
+  const ledger = { spent: 0, pictures: 0 }, env = paidEnv({});
+  await paintStyle(env, async () => new Response('{}', { status: 429 }), ledger);
+  await paintStyle(env, async () => { throw new Error('offline'); }, ledger);
+  assert.deepEqual(ledger, { spent: 0, pictures: 0 });
+  const late = await paintStyle(env, async () => { throw Object.assign(new Error('late'), { name: 'TimeoutError' }); }, ledger);
+  assert.equal(late.status, 502);
+  assert.deepEqual(ledger, { spent: LAB_PRICES.style, pictures: 1 }, 'a timed-out picture may still be billed');
+  // A reply with no picture in it was still a request the provider accepted.
+  await paintStyle(env, async () => Response.json({ data: [] }), ledger);
+  assert.equal(ledger.pictures, 2);
+});
+
+test('an odd limit falls back to one dollar, zero allows nothing, and it cannot be set very high', async () => {
+  const budget = async value => (await (await handleLabRequest(new Request(origin + '/api/lab/config'), paidEnv({ LAB_BUDGET: value }), never, { spent: 0, pictures: 0 })).json()).budget;
+  for (const odd of [undefined, '', 'lots', 'NaN', '-3']) assert.equal(await budget(odd), 1, String(odd));
+  assert.equal(await budget('0.25'), .25);
+  assert.equal(await budget('1000000'), 20);
+  assert.equal((await paintStyle(paidEnv({ LAB_BUDGET: '0' }), never, { spent: 0, pictures: 0 })).status, 402);
+});
+
+test('many requests in a row never pass the limit', async () => {
+  const ledger = { spent: 0, pictures: 0 }, calls = [], env = paidEnv({ LAB_BUDGET: '0.1' });
+  const statuses = [];
+  for (let i = 0; i < 60; i++) statuses.push((await handleLabRequest(post({ kind: i % 2 ? 'asset' : 'style', style: 'winter', asset: 'snowflake', profile, paid: true }), env, provider(calls), ledger)).status);
+  assert.ok(ledger.spent <= .1 + 1e-9, `spent ${ledger.spent}`);
+  assert.equal(calls.length, ledger.pictures);
+  assert.equal(statuses.filter(status => status === 200).length, calls.length);
+  assert.ok(statuses.slice(calls.length).every(status => status === 402));
+});

@@ -4,6 +4,7 @@
 //  · POST /api/lab/paint    build the prompt for a style picture, a pop-in asset or raw data
 // Painting is a dry run unless the request says paid:true AND the server was started with
 // LAB_PAID=on. Without both it returns the prompt and paints nothing, so nothing is spent.
+// Real pictures also stop at a spending limit for each run of the server (LAB_BUDGET, in dollars).
 import { IMAGE_MODEL, SESSION_PRICES } from './artwork-api.js';
 import { stylePrompt, assetPrompt, dataPrompt, cleanData, matchStyle, validStyle, validProfile, validAsset, DATA_VARIANTS } from '../lab/prompts.js';
 
@@ -11,6 +12,12 @@ import { stylePrompt, assetPrompt, dataPrompt, cleanData, matchStyle, validStyle
 export const LAB_PRICES = { style: SESSION_PRICES.low, data: SESSION_PRICES.low, asset: .006 };
 const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' } });
 const paidOn = env => env.LAB_PAID === 'on' && Boolean(env.OPENAI_API_KEY);
+// The page can repaint on its own while a demo loops, so the server keeps count and stops at a
+// limit. The count starts again when the server does. The amounts are the estimates above.
+export const LAB_BUDGET = 1;
+const LEDGER = { spent: 0, pictures: 0 };
+const budgetOf = env => { const dollars = Number.parseFloat(env.LAB_BUDGET); return Number.isFinite(dollars) && dollars >= 0 ? Math.min(dollars, 20) : LAB_BUDGET; };
+const charge = (ledger, dollars, pictures) => { ledger.spent = Math.max(0, Math.round((ledger.spent + dollars) * 1e4) / 1e4); ledger.pictures = Math.max(0, ledger.pictures + pictures); };
 const spotifyOn = env => Boolean(env.SPOTIFY_CLIENT_ID && env.SPOTIFY_CLIENT_SECRET);
 const AGENT = { 'User-Agent': 'formant-lab/0.1' };
 let inFlight = false;
@@ -61,9 +68,9 @@ export async function lookupMusic(query, env = {}, send = fetch) {
 }
 
 // ── Requests ──────────────────────────────────────────────────────────────────
-export async function handleLabRequest(request, env = {}, send = fetch) {
-  const url = new URL(request.url);
-  if (url.pathname === '/api/lab/config' && request.method === 'GET') return json({ paid: paidOn(env), model: IMAGE_MODEL, prices: LAB_PRICES, lookup: spotifyOn(env) ? 'spotify' : 'itunes' });
+export async function handleLabRequest(request, env = {}, send = fetch, ledger = LEDGER) {
+  const url = new URL(request.url), budget = budgetOf(env), account = () => ({ spent: ledger.spent, pictures: ledger.pictures, budget });
+  if (url.pathname === '/api/lab/config' && request.method === 'GET') return json({ paid: paidOn(env), model: IMAGE_MODEL, prices: LAB_PRICES, lookup: spotifyOn(env) ? 'spotify' : 'itunes', ...account() });
   if (url.pathname === '/api/lab/artist' && request.method === 'GET') {
     const query = (url.searchParams.get('q') || '').trim();
     if (query.length < 2 || query.length > 80) return json({ error: 'Type an artist or a song, up to 80 characters.' }, 400);
@@ -92,18 +99,26 @@ export async function handleLabRequest(request, env = {}, send = fetch) {
   const price = LAB_PRICES[body.kind];
   // The dry run: this is what the lab does unless paid pictures were switched on by hand.
   if (body.paid !== true || !paidOn(env)) return json({ dryRun: true, kind: body.kind, prompt, price, ...(body.kind === 'data' ? { data: cleanData(body.data) } : {}) });
+  if (ledger.spent + price > budget + 1e-9) return json({ error: `This run’s limit of US$${budget.toFixed(2)} for real pictures is reached. Raise LAB_BUDGET in .env, or restart npm run dev to start the count again.`, ...account() }, 402);
   if (inFlight) return json({ error: 'A picture is already being painted. Wait for it to finish.' }, 409);
   inFlight = true;
+  // Counted before it is sent, so a request that times out and may still be billed stays counted.
+  charge(ledger, price, 1);
   try {
     const response = await send('https://api.openai.com/v1/images/generations', {
       method: 'POST', headers: { Authorization: `Bearer ${env.OPENAI_API_KEY}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({ model: IMAGE_MODEL, prompt, quality: 'low', n: 1, output_format: 'png', ...job }),
       signal: AbortSignal.timeout(180_000),
     });
-    if (!response.ok) return json({ error: 'The image service refused the request. Nothing was retried; check your usage before trying again.', prompt }, response.status >= 500 ? 502 : response.status);
+    // A refused request is not billed, so it comes off the count again.
+    if (!response.ok) { charge(ledger, -price, -1); return json({ error: 'The image service refused the request. Nothing was retried; check your usage before trying again.', prompt, ...account() }, response.status >= 500 ? 502 : response.status); }
     const base64 = (await response.json()).data?.[0]?.b64_json;
-    if (typeof base64 !== 'string' || !base64.length) return json({ error: 'No usable image came back. Check API usage before retrying.', prompt }, 502);
-    return json({ dryRun: false, kind: body.kind, prompt, price, model: IMAGE_MODEL, dataURL: `data:image/png;base64,${base64}` });
-  } catch (error) { return json({ error: error.name === 'TimeoutError' ? 'Painting timed out. It may still be billed; check usage before retrying.' : 'The image service could not be reached. Nothing was retried.', prompt }, 502); }
+    if (typeof base64 !== 'string' || !base64.length) return json({ error: 'No usable image came back. Check API usage before retrying.', prompt, ...account() }, 502);
+    return json({ dryRun: false, kind: body.kind, prompt, price, model: IMAGE_MODEL, dataURL: `data:image/png;base64,${base64}`, ...account() });
+  } catch (error) {
+    const timedOut = error.name === 'TimeoutError';
+    if (!timedOut) charge(ledger, -price, -1);
+    return json({ error: timedOut ? 'Painting timed out. It may still be billed; check usage before retrying.' : 'The image service could not be reached. Nothing was retried.', prompt, ...account() }, 502);
+  }
   finally { inFlight = false; }
 }

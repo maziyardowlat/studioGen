@@ -311,6 +311,8 @@ for (const dialog of document.querySelectorAll('dialog')) {
     if (event.clientX < box.left || event.clientX > box.right || event.clientY < box.top || event.clientY > box.bottom) dialog.close();
   });
 }
+// The lab (lab.html) is only served by `npm run dev`, so its link shows on this computer only.
+$('lab-link').hidden = !['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
 $('help-button').addEventListener('click', () => $('help-dialog').showModal()); $('help-done').addEventListener('click', () => $('help-dialog').close());
 
 // ── Start-up ──────────────────────────────────────────────────────────────────

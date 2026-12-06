@@ -8,7 +8,7 @@ npm run dev
 
 Then open http://localhost:5173/lab.html. Use the microphone, **Watch the demo**, or the keyboard (the A–; row and the Q–P row play notes, Space strums; the three sliders set how loud, gritty and wobbly the keys sound).
 
-**No picture in the lab is painted by a model.** Every "generated" picture is a stand-in found online, and the wait for it is simulated. The lab shows the exact text a real request would send, and what it would cost.
+**By default no picture in the lab is painted by a model.** Every "generated" picture is a stand-in found online, and the wait for it is simulated. The lab shows the exact text a real request would send, and what it would cost. Real pictures can be switched on; see below.
 
 ## The four experiments
 
@@ -33,15 +33,39 @@ Over the 42-second demo (clean, then wobbling, then heavy):
 
 Not measured: what a model returns for experiment 4, real waiting times, and whether transparent sprites come back clean. Those need real requests.
 
-## Switching on a real request
+## Switching on real pictures
 
-Off by default. To try one picture, add to `.env`:
+Two things must both be on before anything is sent to the image model.
 
-```
-LAB_PAID=on
-```
+1. In `.env`, then restart `npm run dev`:
 
-Restart `npm run dev`. A **for real** button then appears in experiments 02 and 04. One click sends one low-quality request (about half a cent). Nothing is sent automatically, and with `LAB_PAID` unset the route only returns the text it would have sent.
+   ```
+   LAB_PAID=on
+   LAB_BUDGET=1
+   ```
+
+2. On the lab page, tick **Paint real pictures** in the side panel. It is off every time the page loads.
+
+While it is on, the experiments send their requests instead of showing stand-ins, all at low quality:
+
+| | What is sent | Estimated price |
+|---|---|---|
+| 02 Style prompts | One picture per repaint while you play. The next is asked for 5 seconds of playing after the last one lands. **Paint this now** sends one without playing | about US$0.005 each |
+| 03 Scene + pop-ins, prepared pack | **Paint this pack** sends one request for each sprite the scene uses (8 for the castle). They are kept until the page is reloaded | about US$0.006 each |
+| 03 Scene + pop-ins, painted live | Every pop-in is its own request, one at a time. It appears when its picture comes back | about US$0.006 each |
+| 04 Data, no prompt | Each capture, unless the one before is still being painted. **Send the last capture now** sends one by hand | about US$0.005 each |
+
+Experiment 01 draws everything in the browser and never sends anything. The still backdrop in experiment 03 is always a stand-in.
+
+What keeps the bill small:
+
+- **A spending limit.** The server counts what it has sent and refuses once `LAB_BUDGET` dollars are reached (default 1, at most 20). The count starts again when `npm run dev` is restarted. The side panel shows the running total.
+- **A failure switches it off.** A refusal, a timeout or the limit turns **Paint real pictures** off and says why. Nothing is retried.
+- **One at a time.** Only one picture is ever being painted.
+
+The amounts are estimates from the price list, not what was billed, so set a monthly budget on the OpenAI project as well. With `LAB_PAID` unset the route only returns the text it would have sent.
+
+This path has been tested end to end against a made-up image service only. No real picture has been painted through it yet, so real waiting times, and whether sprites come back with clean transparent edges, are still unknown.
 
 Optional, for artist genres from Spotify instead of iTunes:
 
