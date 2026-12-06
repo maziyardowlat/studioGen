@@ -2,6 +2,7 @@ import { createServer } from 'node:http';
 import { readFile, readdir } from 'node:fs/promises';
 import { resolve, extname, sep } from 'node:path';
 import { handleArtworkRequest } from '../server/artwork-api.js';
+import { handleLabRequest } from '../server/lab-api.js';
 try { process.loadEnvFile('.env'); } catch (error) { if(error.code !== 'ENOENT') throw error; }
 const root = resolve('.');
 const mime = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json':'application/json' };
@@ -29,6 +30,11 @@ const server = createServer(async (req, res) => {
     if(url.pathname.startsWith('/api/')){
       let body='';for await(const chunk of req){body+=chunk;if(body.length>4000){res.writeHead(413);res.end('Request too large');return;}}
       const request=new Request(url,{method:req.method,headers:req.headers,...(req.method==='POST'?{body}: {})});
+      // The lab (lab.html) is local only. It paints nothing unless LAB_PAID=on is set in .env.
+      if(url.pathname.startsWith('/api/lab/')){
+        const response=await handleLabRequest(request,{OPENAI_API_KEY:process.env.OPENAI_API_KEY,LAB_PAID:process.env.LAB_PAID,SPOTIFY_CLIENT_ID:process.env.SPOTIFY_CLIENT_ID,SPOTIFY_CLIENT_SECRET:process.env.SPOTIFY_CLIENT_SECRET});
+        res.writeHead(response.status,Object.fromEntries(response.headers));res.end(Buffer.from(await response.arrayBuffer()));return;
+      }
       const response=await handleArtworkRequest(request,{OPENAI_API_KEY:process.env.OPENAI_API_KEY});
       res.writeHead(response.status,Object.fromEntries(response.headers));res.end(Buffer.from(await response.arrayBuffer()));return;
     }
@@ -41,7 +47,13 @@ const server = createServer(async (req, res) => {
       let body;try{body=await readFile(file);}catch{res.writeHead(404);res.end('Not found');return;}
       res.writeHead(200,{'Content-Type':imageType(mural[2]),'Cache-Control':'no-cache','X-Content-Type-Options':'nosniff'});res.end(body);return;
     }
-    if(path!=='/index.html'&&path!=='/worlds.html'&&path!=='/artwork-pack.json'&&!/^\/src\/[a-z-]+\.(js|css)$/.test(path)){res.writeHead(404);res.end('Not found');return;}
+    // Stand-in pictures for the lab: lab/assets/<name>.jpg, fetched once from free sources.
+    const standIn=/^\/lab\/assets\/([a-z-]+\.(?:jpg|png|webp))$/.exec(path);
+    if(standIn){
+      let body;try{body=await readFile(resolve(root,'lab/assets',standIn[1]));}catch{res.writeHead(404);res.end('Not found');return;}
+      res.writeHead(200,{'Content-Type':imageType(standIn[1]),'Cache-Control':'no-cache','X-Content-Type-Options':'nosniff'});res.end(body);return;
+    }
+    if(path!=='/index.html'&&path!=='/worlds.html'&&path!=='/lab.html'&&path!=='/artwork-pack.json'&&!/^\/(src|lab)\/[a-z-]+\.(js|css)$/.test(path)){res.writeHead(404);res.end('Not found');return;}
     res.writeHead(200, { 'Content-Type': mime[extname(path)], 'Cache-Control': 'no-cache','X-Content-Type-Options':'nosniff' });
     res.end(await readFile(resolve(root,path==='/artwork-pack.json'?'public/artwork-pack.json':'.'+path)));
   } catch { if(!res.headersSent)res.writeHead(500);res.end('Request could not be completed.'); }
