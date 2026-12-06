@@ -32,10 +32,11 @@ const server = createServer(async (req, res) => {
       const request=new Request(url,{method:req.method,headers:req.headers,...(req.method==='POST'?{body}: {})});
       // The lab (lab.html) is local only. It paints nothing unless LAB_PAID=on is set in .env.
       if(url.pathname.startsWith('/api/lab/')){
-        const response=await handleLabRequest(request,{OPENAI_API_KEY:process.env.OPENAI_API_KEY,LAB_PAID:process.env.LAB_PAID,SPOTIFY_CLIENT_ID:process.env.SPOTIFY_CLIENT_ID,SPOTIFY_CLIENT_SECRET:process.env.SPOTIFY_CLIENT_SECRET});
+        const response=await handleLabRequest(request,{OPENAI_API_KEY:process.env.OPENAI_API_KEY,LAB_PAID:process.env.LAB_PAID,LAB_BUDGET:process.env.LAB_BUDGET,INVITE_CODES:process.env.INVITE_CODES,SPOTIFY_CLIENT_ID:process.env.SPOTIFY_CLIENT_ID,SPOTIFY_CLIENT_SECRET:process.env.SPOTIFY_CLIENT_SECRET});
         res.writeHead(response.status,Object.fromEntries(response.headers));res.end(Buffer.from(await response.arrayBuffer()));return;
       }
-      const response=await handleArtworkRequest(request,{OPENAI_API_KEY:process.env.OPENAI_API_KEY});
+      // INVITE_CODES is optional here: set it in .env to try the invite-code flow on localhost.
+      const response=await handleArtworkRequest(request,{OPENAI_API_KEY:process.env.OPENAI_API_KEY,INVITE_CODES:process.env.INVITE_CODES});
       res.writeHead(response.status,Object.fromEntries(response.headers));res.end(Buffer.from(await response.arrayBuffer()));return;
     }
     const path=url.pathname==='/'?'/index.html':decodeURIComponent(url.pathname);

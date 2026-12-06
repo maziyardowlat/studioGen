@@ -8,13 +8,16 @@ export class Backdrop {
   constructor() { this.cache = new Map(); this.current = null; this.before = null; this.shown = 1; this.seconds = 2.5; this.name = ''; }
   // Loads lab/assets/<name>.jpg once and fits it to the paper. A data URL is used as it is.
   load(name) {
-    if (!this.cache.has(name)) this.cache.set(name, (async () => {
+    const open = async () => {
       const response = await fetch(name.startsWith('data:') ? name : `/lab/assets/${name}.jpg`);
       if (!response.ok) throw new Error('missing');
       const bitmap = await createImageBitmap(await response.blob());
       const image = fitToPaper(bitmap, bitmap.width, bitmap.height); bitmap.close?.();
       return image;
-    })());
+    };
+    // A painted picture is shown once and replaced by the next, so it is not kept.
+    if (name.startsWith('data:')) return open();
+    if (!this.cache.has(name)) this.cache.set(name, open());
     return this.cache.get(name);
   }
   // Shows a named picture, fading over whatever is there. Returns false if it could not be opened.

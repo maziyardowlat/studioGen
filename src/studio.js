@@ -36,6 +36,11 @@ let ambient = null;
 // Either way the plan switches itself off when its pictures are spent or a request fails.
 const LIVE = { first: 5, gap: 5, cap: 60 };
 const keepsake = { available: false, prices: { low: 0, medium: 0 }, model: '', plan: 'off', busy: false, waiting: null, shown: false, count: 0, since: 0 };
+// On a shared copy the server only paints for an invite code. The code is kept in this browser
+// so it is typed once, and it rides along on each paid request.
+const INVITE_HEADER = 'X-Formant-Invite', INVITE_KEY = 'formant.invite';
+const invite = { needed: false, code: '', unlocked: false, checking: false, left: null, draft: '' };
+try { invite.code = localStorage.getItem(INVITE_KEY) || ''; } catch { /* Storage is off: the code is asked for each visit. */ }
 let modes = [], mode = null, muralIndex = 0, loadToken = 0, completedAt = 0, advancing = false, deleteArmed = false;
 const toneSetup = new ToneSetup(mic, () => ({ source, ready, starting, recording: Boolean(recording?.active), generating: false }), startMic, updateControls);
 
@@ -153,6 +158,29 @@ async function setPalette(name) {
   await save(mode); renderModes();
 }
 
+// ── Invite code ───────────────────────────────────────────────────────────────
+function forgetInvite() {
+  invite.code = ''; invite.unlocked = false; invite.left = null; keepsake.plan = 'off';
+  try { localStorage.removeItem(INVITE_KEY); } catch { /* Nothing was stored. */ }
+}
+// Asks the server whether a code is known. This spends nothing. `quiet` is the check of a
+// remembered code at start-up, which should not put an error on screen.
+async function checkInvite(code, quiet = false) {
+  code = code.trim(); invite.draft = code;
+  if (!code) { showError('Type the invite code you were given.'); return; }
+  invite.checking = true; renderModes();
+  try {
+    const response = await fetch('/api/artwork/invite', { method: 'POST', headers: { [INVITE_HEADER]: code } });
+    const result = await response.json().catch(() => ({}));
+    if (response.status === 401) forgetInvite();
+    if (!response.ok) throw new Error(result.error || 'The invite code could not be checked. Try again shortly.');
+    invite.code = code; invite.unlocked = true; invite.draft = ''; invite.left = Number.isFinite(result.remaining) ? result.remaining : null;
+    try { localStorage.setItem(INVITE_KEY, code); } catch { /* It still works for this visit. */ }
+    clearError();
+  } catch (error) { if (!quiet) showError(error.message); }
+  invite.checking = false; renderModes();
+}
+
 // ── Keepsake ──────────────────────────────────────────────────────────────────
 // Once a session has shown how it is being played, one picture is painted in the background
 // from five descriptive words (never audio). It is held back until the playing stops.
@@ -165,8 +193,11 @@ async function requestKeepsake() {
   if (live) profile.reset();
   renderModes();
   try {
-    const response = await fetch('/api/artwork/session', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ profile: words, quality: live ? 'low' : 'medium', costConfirmed: true }) });
+    const response = await fetch('/api/artwork/session', { method: 'POST', headers: { 'Content-Type': 'application/json', ...(invite.code ? { [INVITE_HEADER]: invite.code } : {}) }, body: JSON.stringify({ profile: words, quality: live ? 'low' : 'medium', costConfirmed: true }) });
     const result = await response.json().catch(() => ({}));
+    if (Number.isFinite(result.allowance?.remaining)) invite.left = result.allowance.remaining;
+    // The server no longer knows this code, so ask for one again.
+    if (response.status === 401 && invite.needed) forgetInvite();
     if (!response.ok || typeof result.dataURL !== 'string') throw new Error(result.error || 'The picture could not be painted.');
     const bitmap = await createImageBitmap(await (await fetch(result.dataURL)).blob());
     const image = fitToPaper(bitmap, bitmap.width, bitmap.height); bitmap.close?.();
@@ -209,6 +240,12 @@ function renderModes() {
   const free = builtIn(mode), list = murals();
   const actions = el('div', { class: 'detail-actions' });
   if (!scenic()) actions.append(el('div', { class: 'swatches' }, ...Object.keys(PALETTES).map(name => swatch(name, name === mode.palette, () => setPalette(name)))));
+  else if (keepsake.available && invite.needed && !invite.unlocked) {
+    const input = el('input', { id: 'invite-code', type: 'text', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false', placeholder: 'Invite code', 'aria-label': 'Invite code for Painted sky', value: invite.draft });
+    const unlock = el('button', { type: 'submit', text: invite.checking ? 'Checking…' : 'Unlock' });
+    input.disabled = unlock.disabled = invite.checking;
+    actions.append(el('form', { class: 'keepsake-choice', onsubmit: event => { event.preventDefault(); checkInvite(input.value); } }, el('label', { for: 'invite-code', text: 'Painted sky' }), input, unlock));
+  }
   else if (keepsake.available) {
     const choice = el('select', { id: 'keepsake-plan', onchange: event => { keepsake.plan = event.target.value; keepsake.count = keepsake.busy ? 1 : 0; if (keepsake.plan !== 'off') clearError(); } },
       el('option', { value: 'off', text: 'Off' }),
@@ -216,6 +253,11 @@ function renderModes() {
       el('option', { value: 'live', text: `Repaint as I play · up to ${LIVE.cap}, about ${dollars(LIVE.cap * keepsake.prices.low)}` }));
     choice.value = keepsake.plan;
     actions.append(el('label', { class: 'keepsake-choice', for: 'keepsake-plan' }, el('span', { text: 'Painted sky' }), choice));
+    if (invite.needed) {
+      const remove = el('button', { type: 'button', text: 'Remove code', onclick: () => { forgetInvite(); renderModes(); } });
+      remove.disabled = keepsake.busy;
+      actions.append(remove);
+    }
   }
   if (!free) actions.append(el('button', { class: 'add', text: 'Add murals', onclick: () => $('mural-input').click() }));
   if (!free && !mode.folder) actions.append(el('button', { class: 'danger', text: deleteArmed ? 'Click again to delete' : 'Delete mode', onclick: deleteMode }));
@@ -229,8 +271,11 @@ function renderModes() {
     el('span', { class: 'order', text: String(index + 1) }),
     image.folder ? null : el('button', { class: 'remove', 'aria-label': `Remove mural ${index + 1}: ${image.name}`, text: '×', onclick: () => removeMural(image.id) })))));
   else if (!free) detail.append(el('p', { class: 'mode-note', text: 'Add one or more images, or drag them onto the stage. They are kept in this browser only.' }));
-  if (scenic()) detail.append(el('p', { class: 'mode-note', text: keepsake.available
-    ? `Painted sky adds pictures made by ${keepsake.model} to match how you play; each is one paid request. “One keepsake” paints a single finished picture after about 20 seconds of playing and fades it in when you stop. “Repaint as I play” asks for a quicker, rougher picture every few seconds for as long as notes keep coming, each one replacing the last as the backdrop, and stops by itself after ${LIVE.cap}. How often they arrive depends on how long each takes to paint. Only five descriptive words are sent, such as “heavy” or “slow”, never audio. It switches itself off when its pictures are used up or a request fails.`
+  if (scenic()) detail.append(el('p', { class: 'mode-note', text: keepsake.available && invite.needed && !invite.unlocked
+    ? 'Painted sky repaints the backdrop to match how you play. Each picture costs a little to make, so on this copy it needs an invite code from whoever shared the link with you. Everything else here is free and needs no code.'
+    : keepsake.available
+    ? `${invite.needed && invite.left !== null ? `Your invite code has about ${dollars(invite.left)} left. ` : ''}Painted sky adds pictures made by ${keepsake.model} to match how you play; each is one paid request. “One keepsake” paints a single finished picture after about 20 seconds of playing and fades it in when you stop. “Repaint as I play” asks for a quicker, rougher picture every few seconds for as long as notes keep coming, each one replacing the last as the backdrop, and stops by itself after ${LIVE.cap}. How often they arrive depends on how long each takes to paint. Only five descriptive words are sent, such as “heavy” or “slow”, never audio. It switches itself off when its pictures are used up or a request fails.`
+    : invite.needed ? 'The sky can also be repainted as you play, or finished with a painted keepsake. That is not switched on for this copy yet.'
     : 'The sky can also be repainted as you play, or finished with a painted keepsake. That needs an OpenAI API key on the server: set OPENAI_API_KEY in .env and restart.' }));
 }
 let chosenPalette = 'dusk';
@@ -311,6 +356,8 @@ for (const dialog of document.querySelectorAll('dialog')) {
     if (event.clientX < box.left || event.clientX > box.right || event.clientY < box.top || event.clientY > box.bottom) dialog.close();
   });
 }
+// The lab (lab.html) is not part of every copy of the app, so its link shows only where it answers.
+fetch('/api/lab/config').then(response => { $('lab-link').hidden = !response.ok; }).catch(() => { /* No lab here: the link stays hidden. */ });
 $('help-button').addEventListener('click', () => $('help-dialog').showModal()); $('help-done').addEventListener('click', () => $('help-dialog').close());
 
 // ── Start-up ──────────────────────────────────────────────────────────────────
@@ -349,9 +396,14 @@ const readyText = persistent ? 'Paper ready' : 'Paper ready · murals will not b
 $('footer-status').textContent = readyText;
 // Ask whether the server can paint keepsakes. This reads configuration only and spends nothing.
 fetch('/api/artwork/config').then(response => response.ok ? response.json() : null).then(config => {
-  if (!config?.configured) return;
-  keepsake.available = true; keepsake.model = config.model;
-  keepsake.prices = { low: Number(config.sessionPrices?.low) || 0, medium: Number(config.sessionPrices?.medium) || 0 };
+  if (!config) return;
+  invite.needed = Boolean(config.invite);
+  if (config.configured) {
+    keepsake.available = true; keepsake.model = config.model;
+    keepsake.prices = { low: Number(config.sessionPrices?.low) || 0, medium: Number(config.sessionPrices?.medium) || 0 };
+    // A code remembered from an earlier visit is checked quietly; a refused one is dropped.
+    if (invite.needed && invite.code) return checkInvite(invite.code, true);
+  }
   renderModes();
 }).catch(() => { /* Without the server the sky simply has no keepsake option. */ });
 
