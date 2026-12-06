@@ -85,13 +85,41 @@ async function toggleDemo() {
 // the experiments send their requests to the image model instead of showing stand-ins. The
 // server stops at a spending limit for each run; a failure of any kind switches this off again.
 const real = { on: false, waiting: 0, chain: Promise.resolve() };
+// On a shared copy the server only paints for an invite code: the same code, and the same
+// allowance, as Painted sky in the studio. It is kept in this browser under the same name, so a
+// code typed there also works here. On a private localhost no code is asked for.
+const INVITE_HEADER = 'X-Formant-Invite', INVITE_KEY = 'formant.invite';
+const invite = { code: '', unlocked: false, checking: false, left: null };
+try { invite.code = localStorage.getItem(INVITE_KEY) || ''; } catch { /* Storage is off: the code is asked for each visit. */ }
+const canPaint = () => Boolean(config.paid) && (!config.invite || invite.unlocked);
+function forgetInvite() {
+  invite.code = ''; invite.unlocked = false; invite.left = null;
+  try { localStorage.removeItem(INVITE_KEY); } catch { /* Nothing was stored. */ }
+  setReal(false); showAccount();
+}
+async function checkInvite(code, quiet = false) {
+  code = code.trim();
+  if (!code) { showError('Type the invite code you were given.'); return; }
+  invite.checking = true; showAccount();
+  try {
+    const response = await fetch('/api/artwork/invite', { method: 'POST', headers: { [INVITE_HEADER]: code } });
+    const result = await response.json().catch(() => ({}));
+    if (response.status === 401) forgetInvite();
+    if (!response.ok) throw new Error(result.error || 'The invite code could not be checked. Try again shortly.');
+    invite.code = code; invite.unlocked = true; invite.left = Number.isFinite(result.remaining) ? result.remaining : null;
+    try { localStorage.setItem(INVITE_KEY, code); } catch { /* It still works for this visit. */ }
+    $('invite-code').value = ''; clearError();
+  } catch (error) { if (!quiet) showError(error.message); }
+  invite.checking = false; showAccount(); renderDetail();
+}
 function sendReal(body) {
   const run = async () => {
     if (!real.on) throw new Error('Real pictures were switched off before this one was sent.');
-    const response = await fetch('/api/lab/paint', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...body, paid: true }) });
+    const response = await fetch('/api/lab/paint', { method: 'POST', headers: { 'Content-Type': 'application/json', ...(invite.code ? { [INVITE_HEADER]: invite.code } : {}) }, body: JSON.stringify({ ...body, paid: true }) });
     const result = await response.json().catch(() => ({}));
     if (Number.isFinite(result.spent)) config = { ...config, spent: result.spent, pictures: result.pictures, budget: result.budget };
-    if (!response.ok || typeof result.dataURL !== 'string') throw new Error(result.error || 'The picture could not be painted. Nothing was retried.');
+    if (Number.isFinite(result.allowance?.remaining)) invite.left = result.allowance.remaining;
+    if (!response.ok || typeof result.dataURL !== 'string') throw Object.assign(new Error(result.error || 'The picture could not be painted. Nothing was retried.'), { wrongCode: response.status === 401 && Boolean(config.invite) });
     return result.dataURL;
   };
   // The server paints one picture at a time, so requests go out one after another, in order.
@@ -101,7 +129,7 @@ function sendReal(body) {
   return job.finally(() => { real.waiting--; showAccount(); });
 }
 function setReal(on) {
-  on = Boolean(on) && config.paid;
+  on = Boolean(on) && canPaint();
   if (on === real.on) { showAccount(); return; }
   real.on = on;
   // Anything still waiting on a pretend clock, or on a real answer, is dropped with the old setting.
@@ -114,14 +142,25 @@ function realFailed(error) {
   // A picture that was dropped because the switch went off is not a failure to report.
   if (!real.on) return;
   setReal(false);
+  // The server no longer knows this code: it is forgotten, and the box to type one comes back.
+  if (error.wrongCode) forgetInvite();
   showError(`${error.message} Real pictures were switched off.`);
 }
+// How to get real pictures from where things stand now, for the notes under the experiments.
+const howToPaint = () => !config.paid ? (config.invite ? 'Real pictures are not switched on for this copy yet.' : 'To see what a model returns, add LAB_PAID=on to .env, restart npm run dev, then switch on “Paint real pictures” in the side panel.')
+  : config.invite && !invite.unlocked ? 'To see what a model returns, unlock real pictures with your invite code in the side panel, then switch on “Paint real pictures”.'
+    : 'To see what a model returns, switch on “Paint real pictures” in the side panel.';
 function showAccount() {
-  const spent = `${dollars(config.spent || 0)} of the ${dollars(config.budget || 0)} limit used since the server started`;
-  $('real-switch').disabled = !config.paid; $('real-switch').checked = real.on;
-  $('real-status').textContent = !config.paid ? 'Not available. Add LAB_PAID=on to .env and restart npm run dev to allow it.'
-    : real.on ? `On · ${config.model} at low quality · ${config.pictures || 0} painted · ${spent}${real.waiting ? ' · painting now…' : ''}`
-      : `Off. Every picture is a stand-in. ${spent}.`;
+  const locked = Boolean(config.paid && config.invite && !invite.unlocked);
+  const used = config.invite ? (invite.left !== null ? `your invite code has about ${dollars(invite.left)} left` : 'each picture is charged to your invite code')
+    : `${dollars(config.spent || 0)} of the ${dollars(config.budget || 0)} limit used since the server started`;
+  $('real-switch').disabled = !canPaint(); $('real-switch').checked = real.on;
+  $('invite-form').hidden = !locked; $('invite-remove').hidden = !(config.invite && invite.unlocked);
+  $('invite-code').disabled = $('invite-unlock').disabled = invite.checking; $('invite-unlock').textContent = invite.checking ? 'Checking…' : 'Unlock';
+  $('real-status').textContent = !config.paid ? (config.invite ? 'Real pictures are not switched on for this copy yet. Everything else here is free.' : 'Not available. Add LAB_PAID=on to .env and restart npm run dev to allow it.')
+    : locked ? 'Each real picture costs a little to make, so here it needs an invite code: the same one as Painted sky in the studio. Everything else in the lab is free and needs no code.'
+      : real.on ? `On · ${config.model} at low quality · ${used}${real.waiting ? ' · painting now…' : ''}`
+        : `Off. Every picture is a stand-in. ${used[0].toUpperCase() + used.slice(1)}.`;
   $('paid-status').textContent = real.on ? `Real pictures are ON (${config.model}) · each one is a paid request` : 'Stand-in pictures only · nothing here is painted by a model';
 }
 const standing = () => real.on ? 'Lab ready · real pictures ON' : 'Lab ready · stand-in pictures only';
@@ -411,7 +450,7 @@ const raw = {
     return el('div', { class: 'lab-columns' },
       box('THE WHOLE PROMPT, LIVE', this.liveNode, this.sizeNode),
       box('LAST CAPTURE', el('pre', { class: 'sent', text: this.captured ? dataPrompt(this.captured, this.variant) : 'Nothing captured yet.' }),
-        el('p', { class: 'lab-note', text: real.on ? `Real pictures are on: each capture is sent as it is taken, at about ${dollars(config.prices.data)}, unless the one before is still being painted.` : config.paid ? 'To see what a model returns, switch on “Paint real pictures” in the side panel. Each capture is then one low-quality picture.' : 'To see what a model returns, add LAB_PAID=on to .env, restart npm run dev, then switch on “Paint real pictures” in the side panel.' })));
+        el('p', { class: 'lab-note', text: real.on ? `Real pictures are on: each capture is sent as it is taken, at about ${dollars(config.prices.data)}, unless the one before is still being painted.` : `${howToPaint()}${config.paid ? ' Each capture is then one low-quality picture.' : ''}` })));
   },
   tick() {
     if (!this.liveNode) return;
@@ -525,11 +564,15 @@ popins.pop.configure({ tiers: SCENES[popins.place].tiers }); popins.backdrop.sho
 renderGrid(); renderDetail(); updateControls();
 $('footer-status').textContent = standing();
 $('real-switch').addEventListener('change', event => { clearError(); setReal(event.target.checked); });
+$('invite-form').addEventListener('submit', event => { event.preventDefault(); checkInvite($('invite-code').value); });
+$('invite-remove').addEventListener('click', () => { forgetInvite(); renderDetail(); });
 showAccount();
 fetch('/api/lab/config').then(response => response.ok ? response.json() : null).then(found => {
   if (!found) return;
   config = { ...config, ...found }; popins.pop.configure({ price: Number(found.prices?.asset) || .006 });
   showAccount(); renderDetail();
+  // A code remembered from an earlier visit, here or in the studio, is checked again quietly.
+  if (config.paid && config.invite && invite.code) checkInvite(invite.code, true);
 }).catch(() => { /* Without the server the lab still runs on its stand-ins. */ });
 
 // ── Frame loop ────────────────────────────────────────────────────────────────

@@ -19,7 +19,7 @@ Then open http://localhost:5173/lab.html. Use the microphone, **Watch the demo**
 | 03 Scene + pop-ins | One still picture; small things pop in as intensity rises. Compares a prepared pack of sprites with painting each one live | `popins.js`, `sprites.js` |
 | 04 Data, no prompt | Sends only the numbers measured from the playing, in four layouts, with no description of a scene | `session.js`, `prompts.js` |
 
-`lab.js` wires them to the page. `server/lab-api.js` is the local API, reached only through `npm run dev`.
+`lab.js` wires them to the page. `server/lab-api.js` is the lab's API. `npm run dev` serves it on localhost, and the three files in `api/lab/` serve it on Vercel.
 
 ## What was measured
 
@@ -33,9 +33,22 @@ Over the 42-second demo (clean, then wobbling, then heavy):
 
 Not measured: what a model returns for experiment 4, real waiting times, and whether transparent sprites come back clean. Those need real requests.
 
-## Switching on real pictures
+## Real pictures on the hosted copy
 
-Two things must both be on before anything is sent to the image model.
+The lab is part of the copy on Vercel, at `/lab.html`, with a link from the studio's header. Real pictures are switched on there, behind the same invite codes as Painted sky:
+
+- A visitor types their code under **IMAGE MODEL** in the lab's side panel. A code already typed in the studio is picked up without asking, and the other way round.
+- Every real picture is charged to that code's allowance, the same allowance Painted sky draws on. When it is used up the lab says so and goes back to stand-ins.
+- Without a valid code the server paints nothing. Everything else in the lab is free and needs no code.
+- **Paint real pictures** is still off each time the page loads, so a code alone sends nothing.
+
+It needs `OPENAI_API_KEY` and `INVITE_CODES` in the Vercel project, as Painted sky does. The caveats in the main README apply here too: without a Redis store connected, an allowance can reset when Vercel restarts its servers.
+
+On the hosted copy scenes come back as JPEG and sprites as WebP, to stay under Vercel's limit on the size of a reply.
+
+## Real pictures on localhost
+
+If `INVITE_CODES` is set in `.env`, localhost behaves like the hosted copy and asks for a code. Otherwise two things must both be on before anything is sent to the image model.
 
 1. In `.env`, then restart `npm run dev`:
 
@@ -83,11 +96,11 @@ SPOTIFY_CLIENT_SECRET=…
 
 ## Where the stand-in pictures came from
 
-All in `lab/assets/`, used only on this local page. The lab is listed in `.vercelignore`, so it is never uploaded.
+All in `lab/assets/`, and used only on the lab page, on localhost and on the hosted copy.
 
 | File | Source |
 |---|---|
-| `anime-calm`, `anime-meadow`, `anime-building`, `anime-intense` | Stills from *Howl's Moving Castle*, from Studio Ghibli's own gallery (ghibli.jp/works/howl), which the studio released for people to use freely within common sense. They are in the repository so the lab works after a clone, but they remain the studio's pictures: keep them to this test page and out of the hosted app. |
+| `anime-calm`, `anime-meadow`, `anime-building`, `anime-intense` | Stills from *Howl's Moving Castle*, from Studio Ghibli's own gallery (ghibli.jp/works/howl), which the studio released for people to use freely within common sense. They remain the studio's pictures: they are shown on the lab page as stand-ins and are not part of the studio itself. |
 | `winter-calm` | Claude Monet, *The Magpie* (1868–69) |
 | `winter-building` | Caspar David Friedrich, *Winter Landscape with Church* (1811) |
 | `winter-intense` | J. M. W. Turner, *Snow Storm – Steam-Boat off a Harbour's Mouth* (1842) |

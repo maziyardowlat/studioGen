@@ -1,6 +1,7 @@
 {
   "version": "0.0.1",
   "configurations": [
-    { "name": "formant", "runtimeExecutable": "npm", "runtimeArgs": ["run", "dev"], "port": 5173 }
+    { "name": "formant", "runtimeExecutable": "npm", "runtimeArgs": ["run", "dev"], "port": 5173 },
+    { "name": "formant-invite-test", "runtimeExecutable": "env", "runtimeArgs": ["OPENAI_API_KEY=fixture-not-a-real-key", "INVITE_CODES=tester:fixture-code-local-1:1", "PORT=5174", "node", "scripts/server.mjs"], "port": 5174 }
   ]
 }

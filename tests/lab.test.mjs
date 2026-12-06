@@ -626,3 +626,118 @@ test('many requests in a row never pass the limit', async () => {
   assert.equal(statuses.filter(status => status === 200).length, calls.length);
   assert.ok(statuses.slice(calls.length).every(status => status === 402));
 });
+
+// ── Invite codes: real pictures on a shared copy ──────────────────────────────
+const { handleArtworkRequest, INVITE_HEADER } = await import('../server/artwork-api.js');
+const { publicRequest } = await import('../server/hosted.js');
+const CODE = 'evening-piano-48213';
+const tally = () => { const totals = new Map(); return { kind: 'test', totals, async add(key, amount) { const total = (totals.get(key) || 0) + amount; totals.set(key, total); return total; } }; };
+// What a hosted copy passes: codes are always required and pictures come back small.
+const shared = extra => ({ REQUIRE_INVITE: true, IMAGE_FORMAT: 'jpeg', OPENAI_API_KEY: 'secret-key', INVITE_CODES: `sara:${CODE}:0.02`, USAGE_STORE: tally(), ...extra });
+const withCode = (body, code) => post(body, code === undefined ? {} : { [INVITE_HEADER]: code });
+const stylePicture = { kind: 'style', style: 'anime', profile, paid: true };
+
+test('on a shared copy real pictures are on, and nothing is painted without the invite code', async () => {
+  const env = shared(), config = await (await handleLabRequest(new Request(origin + '/api/lab/config'), env, never)).json();
+  assert.deepEqual([config.paid, config.invite], [true, true]);
+  assert.ok(!JSON.stringify(config).includes(CODE) && !JSON.stringify(config).includes('secret-key'));
+  for (const code of [undefined, '', 'short', 'evening-piano-48214', CODE + ' extra', CODE.toUpperCase(), 'sara']) {
+    const response = await handleLabRequest(withCode(stylePicture, code), env, never);
+    assert.equal(response.status, 401, String(code));
+    assert.ok(!(await response.json()).dataURL);
+  }
+  assert.equal(env.USAGE_STORE.totals.size, 0, 'a refused code must not be charged');
+  // Without paid:true the page still gets the prompt, code or no code.
+  assert.equal((await (await handleLabRequest(withCode({ ...stylePicture, paid: false }), env, never)).json()).dryRun, true);
+});
+
+test('a shared copy with no codes set paints nothing, whatever LAB_PAID says', async () => {
+  for (const extra of [{ INVITE_CODES: undefined }, { INVITE_CODES: '' }, { INVITE_CODES: 'sara:short:5' }, { INVITE_CODES: undefined, LAB_PAID: 'on' }]) {
+    const env = shared(extra), config = await (await handleLabRequest(new Request(origin + '/api/lab/config'), env, never)).json();
+    assert.deepEqual([config.paid, config.invite], [false, true]);
+    assert.equal((await (await handleLabRequest(withCode(stylePicture, CODE), env, never)).json()).dryRun, true);
+  }
+});
+
+test('a valid code paints, is charged, and gets small pictures back', async () => {
+  const env = shared(), calls = [];
+  const style = await (await handleLabRequest(withCode(stylePicture, CODE), env, provider(calls))).json();
+  assert.ok(style.dataURL.startsWith('data:image/jpeg;base64,'));
+  assert.equal(style.allowance.remaining, .015);
+  assert.ok(!('spent' in style), 'the run limit is not what counts here');
+  const sprite = await (await handleLabRequest(withCode({ kind: 'asset', style: 'winter', asset: 'snowflake', paid: true }, CODE), env, provider(calls))).json();
+  assert.ok(sprite.dataURL.startsWith('data:image/webp;base64,'));
+  assert.equal(sprite.allowance.remaining, .009);
+  assert.deepEqual([calls[0].body.output_format, calls[0].body.output_compression, calls[0].body.background], ['jpeg', 85, undefined]);
+  assert.deepEqual([calls[1].body.output_format, calls[1].body.background, calls[1].body.size], ['webp', 'transparent', '1024x1024']);
+  for (const reply of [style, sprite]) assert.ok(!JSON.stringify(reply).includes(CODE) && !JSON.stringify(reply).includes('secret-key'));
+  assert.ok([...env.USAGE_STORE.totals.keys()].every(key => !key.includes(CODE)), 'the store must not hold the code itself');
+});
+
+test('the lab stops when the code’s allowance is used up, and LAB_BUDGET plays no part', async () => {
+  const env = shared({ INVITE_CODES: `sara:${CODE}:0.012`, LAB_BUDGET: '0' }), calls = [], ledger = { spent: 0, pictures: 0 };
+  for (let i = 0; i < 2; i++) assert.equal((await handleLabRequest(withCode(stylePicture, CODE), env, provider(calls), ledger)).status, 200);
+  const refused = await handleLabRequest(withCode(stylePicture, CODE), env, never, ledger), result = await refused.json();
+  assert.equal(refused.status, 429);
+  assert.equal(result.allowance.remaining, .002);
+  assert.equal(calls.length, 2);
+  assert.deepEqual(ledger, { spent: 0, pictures: 0 });
+  // The refused picture was handed back, so a cheaper one that fits could still be painted.
+  assert.equal([...env.USAGE_STORE.totals.values()][0], 10);
+});
+
+test('the lab and Painted sky draw on one allowance', async () => {
+  const env = shared(), calls = [];
+  const sky = new Request(origin + '/api/artwork/session', { method: 'POST', headers: { Origin: origin, 'Content-Type': 'application/json', [INVITE_HEADER]: CODE }, body: JSON.stringify({ profile, quality: 'low', costConfirmed: true }) });
+  assert.equal((await handleArtworkRequest(sky, env, provider(calls))).status, 200);
+  const lab = await (await handleLabRequest(withCode(stylePicture, CODE), env, provider(calls))).json();
+  assert.equal(lab.allowance.remaining, .01);
+  const check = new Request(origin + '/api/artwork/invite', { method: 'POST', headers: { Origin: origin, [INVITE_HEADER]: CODE } });
+  assert.equal((await (await handleArtworkRequest(check, env, never)).json()).remaining, .01);
+  assert.equal(env.USAGE_STORE.totals.size, 1);
+});
+
+test('a refused picture is handed back to the code; a timed-out one is not', async () => {
+  const env = shared(), spent = () => [...env.USAGE_STORE.totals.values()][0] || 0;
+  const refused = await handleLabRequest(withCode(stylePicture, CODE), env, async () => new Response('{}', { status: 429 }));
+  assert.equal(refused.status, 429);
+  assert.equal((await refused.json()).allowance.remaining, .02);
+  await handleLabRequest(withCode(stylePicture, CODE), env, async () => { throw new Error('offline'); });
+  assert.equal(spent(), 0);
+  await handleLabRequest(withCode(stylePicture, CODE), env, async () => { throw Object.assign(new Error('late'), { name: 'TimeoutError' }); });
+  assert.equal(spent(), 5, 'a timed-out picture may still be billed');
+  // The image service's own 401 is a problem with the server's key, not with the visitor's code.
+  assert.equal((await handleLabRequest(withCode(stylePicture, CODE), env, async () => new Response('{}', { status: 401 }))).status, 502);
+  assert.equal(spent(), 5);
+});
+
+test('if the allowance cannot be checked, nothing is painted', async () => {
+  const env = shared({ USAGE_STORE: { kind: 'broken', async add() { throw new Error('down'); } } });
+  const response = await handleLabRequest(withCode(stylePicture, CODE), env, never);
+  assert.equal(response.status, 503);
+  // And the route still works afterwards.
+  assert.equal((await handleLabRequest(withCode(stylePicture, CODE), shared(), provider([]))).status, 200);
+});
+
+test('each code has its own allowance', async () => {
+  const other = 'quiet-harbour-77102', env = shared({ INVITE_CODES: `sara:${CODE}:0.005, tom:${other}:0.02` }), calls = [];
+  assert.equal((await handleLabRequest(withCode(stylePicture, CODE), env, provider(calls))).status, 200);
+  assert.equal((await handleLabRequest(withCode(stylePicture, CODE), env, never)).status, 429);
+  const tom = await (await handleLabRequest(withCode(stylePicture, other), env, provider(calls))).json();
+  assert.equal(tom.allowance.remaining, .015);
+});
+
+test('on localhost, setting INVITE_CODES puts the lab behind them too', async () => {
+  const env = { OPENAI_API_KEY: 'k', INVITE_CODES: `sara:${CODE}:1`, USAGE_STORE: tally() }, calls = [];
+  assert.equal((await handleLabRequest(post(stylePicture), env, never)).status, 401);
+  const painted = await (await handleLabRequest(withCode(stylePicture, CODE), env, provider(calls))).json();
+  assert.ok(painted.dataURL.startsWith('data:image/png;base64,'));
+  assert.equal(calls[0].body.output_compression, undefined);
+});
+
+test('behind the host’s proxy the lab still only answers its own page', async () => {
+  const inner = (headers, body = { ...stylePicture, paid: false }) => publicRequest(new Request('http://127.0.0.1:3000/api/lab/paint', { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-forwarded-proto': 'https', 'x-forwarded-host': 'formant.example', ...headers }, body: JSON.stringify(body) }));
+  assert.equal((await handleLabRequest(inner({ Origin: 'https://formant.example' }), shared(), never)).status, 200);
+  assert.equal((await handleLabRequest(inner({ Origin: 'https://elsewhere.example' }), shared(), never)).status, 403);
+  assert.equal((await handleLabRequest(inner({ Origin: 'http://127.0.0.1:3000' }), shared(), never)).status, 403);
+});
