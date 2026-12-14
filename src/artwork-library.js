@@ -72,7 +72,9 @@ export class ArtworkLibrary {
       for(const world of WORLDS){
         if(this.cancelAfterCurrent)break;
         $('artwork-feedback').textContent=`Creating ${world.name} · ${completed+1} / 4. This can take a minute or more per image.`;
-        const response=await fetch('/api/artwork/generate',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({world:world.id,aspect,quality,style,costConfirmed:true})});
+        // On a shared copy the server wants the invite code entered on the painting page.
+        let invite='';try{invite=localStorage.getItem('formant.invite')||'';}catch{}
+        const response=await fetch('/api/artwork/generate',{method:'POST',headers:{'Content-Type':'application/json',...(invite?{'X-Formant-Invite':invite}:{})},body:JSON.stringify({world:world.id,aspect,quality,style,costConfirmed:true})});
         const result=await response.json();if(!response.ok)throw new Error(result.error||'Image generation failed.');
         const record={...result,id:`${world.id}:${aspect}`};
         // Save each completed image immediately so a later failure doesn't discard paid work.

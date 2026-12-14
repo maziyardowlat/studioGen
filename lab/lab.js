@@ -1,6 +1,6 @@
 // The lab page: four experiments driven by the same playing. It reuses the studio's microphone,
 // tone tracking, demo and paper, and adds nothing to them. Nothing here is painted by a model
-// unless the server was started with LAB_PAID=on and a “for real” button is clicked.
+// unless the server was started with LAB_PAID=on and “Paint real pictures” is switched on.
 import { clamp, smooth } from '../src/engine.js';
 import { Microphone, microphoneError } from '../src/audio.js';
 import { detectPitch, noteName } from '../src/pitch.js';
@@ -79,22 +79,97 @@ async function toggleDemo() {
   updateControls();
 }
 
-// ── Paid pictures (off unless the server says otherwise) ──────────────────────
-// One click, one picture. Never called automatically.
-async function paintForReal(body) {
-  const response = await fetch('/api/lab/paint', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...body, paid: true }) });
-  const result = await response.json().catch(() => ({}));
-  if (!response.ok || typeof result.dataURL !== 'string') throw new Error(result.error || 'The picture could not be painted. Nothing was retried.');
-  return result.dataURL;
+// ── Real pictures ─────────────────────────────────────────────────────────────
+// Off every time the page loads. Two things must both be true before anything is sent: the
+// server was started with LAB_PAID=on, and the switch in the side panel is on. While it is on,
+// the experiments send their requests to the image model instead of showing stand-ins. The
+// server stops at a spending limit for each run; a failure of any kind switches this off again.
+const real = { on: false, waiting: 0, chain: Promise.resolve() };
+// On a shared copy the server only paints for an invite code: the same code, and the same
+// allowance, as Painted sky in the studio. It is kept in this browser under the same name, so a
+// code typed there also works here. On a private localhost no code is asked for.
+const INVITE_HEADER = 'X-Formant-Invite', INVITE_KEY = 'formant.invite';
+const invite = { code: '', unlocked: false, checking: false, left: null };
+try { invite.code = localStorage.getItem(INVITE_KEY) || ''; } catch { /* Storage is off: the code is asked for each visit. */ }
+const canPaint = () => Boolean(config.paid) && (!config.invite || invite.unlocked);
+function forgetInvite() {
+  invite.code = ''; invite.unlocked = false; invite.left = null;
+  try { localStorage.removeItem(INVITE_KEY); } catch { /* Nothing was stored. */ }
+  setReal(false); showAccount();
 }
-function realButton(experiment, label, body) {
-  if (!config.paid) return null;
-  const button = el('button', { class: 'add', type: 'button', text: experiment.painting ? 'Painting…' : label, onclick: async () => {
-    experiment.painting = true; renderDetail();
-    try { await experiment.backdrop.show(await paintForReal(body()), 2.5); experiment.real = true; clearError(); }
-    catch (error) { showError(error.message); }
-    experiment.painting = false; renderDetail();
-  } });
+async function checkInvite(code, quiet = false) {
+  code = code.trim();
+  if (!code) { showError('Type the invite code you were given.'); return; }
+  invite.checking = true; showAccount();
+  try {
+    const response = await fetch('/api/artwork/invite', { method: 'POST', headers: { [INVITE_HEADER]: code } });
+    const result = await response.json().catch(() => ({}));
+    if (response.status === 401) forgetInvite();
+    if (!response.ok) throw new Error(result.error || 'The invite code could not be checked. Try again shortly.');
+    invite.code = code; invite.unlocked = true; invite.left = Number.isFinite(result.remaining) ? result.remaining : null;
+    try { localStorage.setItem(INVITE_KEY, code); } catch { /* It still works for this visit. */ }
+    $('invite-code').value = ''; clearError();
+  } catch (error) { if (!quiet) showError(error.message); }
+  invite.checking = false; showAccount(); renderDetail();
+}
+function sendReal(body) {
+  const run = async () => {
+    if (!real.on) throw new Error('Real pictures were switched off before this one was sent.');
+    const response = await fetch('/api/lab/paint', { method: 'POST', headers: { 'Content-Type': 'application/json', ...(invite.code ? { [INVITE_HEADER]: invite.code } : {}) }, body: JSON.stringify({ ...body, paid: true }) });
+    const result = await response.json().catch(() => ({}));
+    if (Number.isFinite(result.spent)) config = { ...config, spent: result.spent, pictures: result.pictures, budget: result.budget };
+    if (Number.isFinite(result.allowance?.remaining)) invite.left = result.allowance.remaining;
+    if (!response.ok || typeof result.dataURL !== 'string') throw Object.assign(new Error(result.error || 'The picture could not be painted. Nothing was retried.'), { wrongCode: response.status === 401 && Boolean(config.invite) });
+    return result.dataURL;
+  };
+  // The server paints one picture at a time, so requests go out one after another, in order.
+  real.waiting++; showAccount();
+  const job = real.chain.then(run, run);
+  real.chain = job.catch(() => {});
+  return job.finally(() => { real.waiting--; showAccount(); });
+}
+function setReal(on) {
+  on = Boolean(on) && canPaint();
+  if (on === real.on) { showAccount(); return; }
+  real.on = on;
+  // Anything still waiting on a pretend clock, or on a real answer, is dropped with the old setting.
+  styles.plan.latency = on ? Infinity : styles.latency; styles.plan.pending = null;
+  popins.pop.configure({ latency: on ? Infinity : popins.latency }); popins.pop.reset(); popins.packing = null;
+  if (!on) { styles.real = false; raw.real = false; styles.backdrop.show(`${styles.style}-${styles.plan.last?.bucket || 'calm'}`, 1.5); }
+  showAccount(); renderDetail();
+}
+function realFailed(error) {
+  // A picture that was dropped because the switch went off is not a failure to report.
+  if (!real.on) return;
+  setReal(false);
+  // The server no longer knows this code: it is forgotten, and the box to type one comes back.
+  if (error.wrongCode) forgetInvite();
+  showError(`${error.message} Real pictures were switched off.`);
+}
+// How to get real pictures from where things stand now, for the notes under the experiments.
+const howToPaint = () => !config.paid ? (config.invite ? 'Real pictures are not switched on for this copy yet.' : 'To see what a model returns, add LAB_PAID=on to .env, restart npm run dev, then switch on “Paint real pictures” in the side panel.')
+  : config.invite && !invite.unlocked ? 'To see what a model returns, unlock real pictures with your invite code in the side panel, then switch on “Paint real pictures”.'
+    : 'To see what a model returns, switch on “Paint real pictures” in the side panel.';
+function showAccount() {
+  const locked = Boolean(config.paid && config.invite && !invite.unlocked);
+  const used = config.invite ? (invite.left !== null ? `your invite code has about ${dollars(invite.left)} left` : 'each picture is charged to your invite code')
+    : `${dollars(config.spent || 0)} of the ${dollars(config.budget || 0)} limit used since the server started`;
+  $('real-switch').disabled = !canPaint(); $('real-switch').checked = real.on;
+  $('invite-form').hidden = !locked; $('invite-remove').hidden = !(config.invite && invite.unlocked);
+  $('invite-code').disabled = $('invite-unlock').disabled = invite.checking; $('invite-unlock').textContent = invite.checking ? 'Checking…' : 'Unlock';
+  $('real-status').textContent = !config.paid ? (config.invite ? 'Real pictures are not switched on for this copy yet. Everything else here is free.' : 'Not available. Add LAB_PAID=on to .env and restart npm run dev to allow it.')
+    : locked ? 'Each real picture costs a little to make, so here it needs an invite code: the same one as Painted sky in the studio. Everything else in the lab is free and needs no code.'
+      : real.on ? `On · ${config.model} at low quality · ${used}${real.waiting ? ' · painting now…' : ''}`
+        : `Off. Every picture is a stand-in. ${used[0].toUpperCase() + used.slice(1)}.`;
+  $('paid-status').textContent = real.on ? `Real pictures are ON (${config.model}) · each one is a paid request` : 'Stand-in pictures only · nothing here is painted by a model';
+}
+const standing = () => real.on ? 'Lab ready · real pictures ON' : 'Lab ready · stand-in pictures only';
+// A sprite comes back as a 1024 × 1024 picture; it is drawn small, so it is kept small.
+const toSprite = async dataURL => createImageBitmap(await (await fetch(dataURL)).blob(), { resizeWidth: 256, resizeHeight: 256, resizeQuality: 'high' });
+// A button that sends one request now. Shown only while real pictures are switched on.
+function realButton(experiment, label, action) {
+  if (!real.on) return null;
+  const button = el('button', { class: 'add', type: 'button', text: experiment.painting ? 'Painting…' : label, onclick: () => action() });
   button.disabled = Boolean(experiment.painting);
   return button;
 }
@@ -148,15 +223,47 @@ const styles = {
   reset() { this.plan.reset(); this.air.reset(); this.history = []; this.words = { ...this.words, tone: 'clean' }; this.backdrop.show(`${this.style}-calm`, 1); renderDetail(); },
   update(tone, dt, level, playing) {
     const events = this.plan.update(tone, dt, playing);
-    if (events.asked) { this.words = events.asked.words; this.history.unshift(events.asked); this.history.length = Math.min(this.history.length, 8); renderDetail(); }
-    if (events.arrived) { this.backdrop.show(`${this.style}-${events.arrived.bucket}`, 2.5); this.real = false; }
+    if (events.asked) {
+      this.words = events.asked.words; this.history.unshift(events.asked); this.history.length = Math.min(this.history.length, 8);
+      if (real.on) this.paint(events.asked);
+      renderDetail();
+    }
+    if (events.arrived) {
+      // The picture itself is large; once it is on the paper only the fact of it is kept.
+      const image = events.arrived.image; events.arrived.image = Boolean(image);
+      this.backdrop.show(image || `${this.style}-${events.arrived.bucket}`, 2.5); this.real = Boolean(image); renderDetail();
+    }
     this.air.update(tone, dt, level); this.backdrop.update(dt);
+  },
+  // With real pictures on, a request the plan asks for goes to the image model. The plan waits
+  // for it however long it takes, and asks for the next only after this one has landed.
+  async paint(ticket) {
+    ticket.real = true; ticket.sent = performance.now();
+    try {
+      const image = await sendReal({ kind: 'style', style: this.style, profile: ticket.words });
+      // Cleared, restyled or switched off while it was being painted: the picture is not shown.
+      if (this.plan.pending !== ticket) return;
+      ticket.image = image; ticket.took = (performance.now() - ticket.sent) / 1000; ticket.ready = this.plan.time;
+      // The gap before the next request starts now, so each picture is seen for a few seconds.
+      this.plan.since = 0;
+    } catch (error) { if (this.plan.pending === ticket) this.plan.pending = null; realFailed(error); }
+  },
+  // One picture from the words on screen, without waiting for the plan.
+  async paintNow() {
+    this.painting = true; renderDetail();
+    try {
+      const style = this.style, image = await sendReal({ kind: 'style', style, profile: this.words });
+      if (real.on && style === this.style) { await this.backdrop.show(image, 2.5); this.real = true; clearError(); }
+    } catch (error) { realFailed(error); }
+    this.painting = false; renderDetail();
   },
   draw(c) { this.backdrop.draw(c, intensity * .12); if (this.weather) this.air.draw(c); },
   touched() { return this.plan.count > 0; },
   note() {
     const plan = this.plan;
-    if (this.real) return `Painted for real by ${config.model}`;
+    if (plan.pending?.real) return `Picture ${plan.count} is being painted by ${config.model} · ${((performance.now() - plan.pending.sent) / 1000).toFixed(0)}s so far`;
+    if (this.real) return `Painted by ${config.model}${plan.last?.took ? ` in ${plan.last.took.toFixed(0)}s` : ''}`;
+    if (real.on) return `${STYLES[this.style].label} · real pictures on · the first is asked for after 5s of playing`;
     if (plan.busy) return `Picture ${plan.count} being “painted” · ${Math.max(0, plan.pending.ready - plan.time).toFixed(0)}s`;
     return plan.count ? `Stand-in picture ${plan.count} · ${plan.last?.bucket || 'calm'} · about ${dollars(plan.count * config.prices.style)} if real` : `${STYLES[this.style].label} · stand-in picture · first repaint after 5s of playing`;
   },
@@ -181,17 +288,17 @@ const styles = {
     return [
       choice('Style', 'style-choice', Object.entries(STYLES).map(([id, style]) => [id, style.label]), this.style, id => this.setStyle(id)),
       el('form', { class: 'lab-choice', onsubmit: event => { event.preventDefault(); this.match(input.value); } }, el('label', { for: 'artist-query', text: 'or' }), input, go),
-      choice('Pretend wait', 'latency-choice', [['0', 'None'], ['4', '4 seconds'], ['10', '10 seconds'], ['25', '25 seconds']], String(this.latency), value => { this.latency = Number(value); this.plan.latency = this.latency; }),
+      real.on ? null : choice('Pretend wait', 'latency-choice', [['0', 'None'], ['4', '4 seconds'], ['10', '10 seconds'], ['25', '25 seconds']], String(this.latency), value => { this.latency = Number(value); this.plan.latency = this.latency; }),
       el('label', { class: 'check' }, (() => { const tick = el('input', { type: 'checkbox', onchange: event => { this.weather = event.target.checked; } }); tick.checked = this.weather; return tick; })(), `Live ${STYLES[this.style].ambience} in front`),
-      realButton(this, `Paint this for real · about ${dollars(config.prices.style)}`, () => ({ kind: 'style', style: this.style, profile: this.words })),
+      realButton(this, `Paint this now · about ${dollars(config.prices.style)}`, () => this.paintNow()),
     ];
   },
   panel() {
     const found = this.lookup, style = STYLES[this.style];
     return el('div', { class: 'lab-columns' },
-      box('WHAT WOULD BE SENT', el('div', { class: 'chips' }, el('span', {}, el('b', { text: 'style ' }), style.label), ...Object.entries(this.words).map(([key, word]) => el('span', {}, el('b', { text: key + ' ' }), word))),
+      box(real.on ? 'WHAT IS SENT' : 'WHAT WOULD BE SENT', el('div', { class: 'chips' }, el('span', {}, el('b', { text: 'style ' }), style.label), ...Object.entries(this.words).map(([key, word]) => el('span', {}, el('b', { text: key + ' ' }), word))),
         el('pre', { class: 'sent', text: stylePrompt(this.style, this.words) }),
-        el('p', { class: 'lab-note', text: 'Only the style’s name and the five words would leave the browser. The server builds this text from fixed phrases, as it does for Painted sky.' })),
+        el('p', { class: 'lab-note', text: real.on ? `Real pictures are on: while you play, each repaint is one request at about ${dollars(config.prices.style)}, and the next is asked for only after the last has landed. Only the style’s name and the five words leave the browser.` : 'Only the style’s name and the five words would leave the browser. The server builds this text from fixed phrases, as it does for Painted sky.' })),
       el('div', { class: 'lab-box' }, el('h4', { text: 'FROM AN ARTIST OR SONG' }),
         found ? el('div', { class: 'lookup-result' }, found.artwork ? el('img', { src: found.artwork, alt: '' }) : null,
           el('div', {}, el('b', { text: found.track ? `${found.name} — “${found.track}”` : found.name }), el('br'), `${found.genres.join(', ') || 'no genres listed'} · via ${found.source}`, el('br'),
@@ -199,7 +306,7 @@ const styles = {
           : el('p', { text: `Type an artist or a song and the genre picks the style. The lookup is ${config.lookup === 'spotify' ? 'Spotify, then iTunes for anything it leaves blank' : 'the iTunes Search API, which needs no key'}. Only what you type is sent.` }),
         found?.artwork && palettes.cover ? el('p', { text: 'The cover’s colours were added as a palette in the Fractals experiment.' }) : null,
         el('h4', { text: 'PICTURES ASKED FOR', style: 'margin-top:14px' }),
-        this.history.length ? el('ul', { class: 'log' }, ...this.history.map(item => el('li', {}, el('b', { text: `#${item.number} ` }), `${item.words.tone}, ${item.words.loudness}, ${item.words.pace}, ${item.words.motion}, ${item.words.register} → ${item.bucket} stand-in`)))
+        this.history.length ? el('ul', { class: 'log' }, ...this.history.map(item => el('li', {}, el('b', { text: `#${item.number} ` }), `${item.words.tone}, ${item.words.loudness}, ${item.words.pace}, ${item.words.motion}, ${item.words.register} → ${item.image ? `painted in ${item.took.toFixed(0)}s` : item.real ? 'sent to the model' : item.bucket + ' stand-in'}`)))
           : el('p', { text: 'None yet. The first is asked for after about five seconds of playing.' })));
   },
 };
@@ -208,27 +315,60 @@ const styles = {
 const popins = {
   id: 'popins', number: '03', name: 'Scene + pop-ins', tagline: 'A still picture, small things arriving', hint: 'Play a note. Fill the scene.',
   card: 'url(/lab/assets/anime-meadow.jpg)',
-  place: 'castle', backdrop: new Backdrop(), pop: new PopIns(), lastKind: null, shownLog: 0,
+  place: 'castle', backdrop: new Backdrop(), pop: new PopIns(), lastKind: null, shownLog: 0, latency: 5, sprites: new Map(), packing: null, sending: false,
   describe: 'The backdrop is one still picture that never changes. Playing brings small things into it: petals and butterflies for gentle playing, birds and clouds as it builds, lanterns and falling stars when it is loud, flames and crows when it is heavy. The sprites here are simple drawn stand-ins. Switch between a prepared pack and painting each one live to feel the difference: live requests are served one at a time, so they trail behind the playing.',
   setPlace(id) { this.place = id; this.pop.configure({ tiers: SCENES[id].tiers }); this.pop.reset(); this.lastKind = null; this.backdrop.show(SCENES[id].image, 1.2); remember(); renderDetail(); },
   reset() { this.pop.reset(); this.lastKind = null; renderDetail(); },
   update(tone, dt, level) {
     this.pop.update(tone, dt, level); this.backdrop.update(dt);
+    if (real.on && this.pop.mode === 'live') this.feed();
     const latest = this.pop.log.at(-1);
     if (latest && latest.kind !== this.lastKind) { this.lastKind = latest.kind; renderDetail(); }
   },
-  draw(c) { this.backdrop.draw(c, intensity * .1); drawPopIns(c, this.pop, wind); },
+  // Real pictures, prepared pack: the sprites this scene uses, painted once and kept for the page.
+  key(kind) { return `${SCENES[this.place].style}:${kind}`; },
+  missing() { return [...new Set(this.pop.tiers.flat())].filter(kind => !this.sprites.has(this.key(kind))); },
+  async paintPack() {
+    const style = SCENES[this.place].style, kinds = this.missing();
+    this.packing = { done: 0, total: kinds.length }; this.painting = true; renderDetail();
+    try {
+      for (const kind of kinds) {
+        const sprite = await toSprite(await sendReal({ kind: 'asset', style, asset: kind }));
+        this.sprites.set(`${style}:${kind}`, sprite);
+        if (!this.packing) break;
+        this.packing.done++; renderDetail();
+      }
+      clearError();
+    } catch (error) { realFailed(error); }
+    this.packing = null; this.painting = false; renderDetail();
+  },
+  // Real pictures, painted live: every pop-in is its own request, sent one at a time. It appears
+  // when its picture comes back, however long after its note that is.
+  feed() {
+    if (this.sending) return;
+    const pop = this.pop, next = pop.waiting.find(request => !request.sent);
+    if (!next) return;
+    next.sent = true; this.sending = true;
+    sendReal({ kind: 'asset', style: SCENES[this.place].style, asset: next.kind }).then(toSprite)
+      .then(sprite => { next.image = sprite; next.ready = pop.time; })
+      .catch(error => { pop.waiting = pop.waiting.filter(request => request !== next); realFailed(error); })
+      .finally(() => { this.sending = false; });
+  },
+  draw(c) { this.backdrop.draw(c, intensity * .1); drawPopIns(c, this.pop, wind, real.on ? item => item.image || this.sprites.get(this.key(item.kind)) : null); },
   touched() { return this.pop.asked > 0; },
   note() {
-    const pop = this.pop;
-    return pop.mode === 'live' ? `${pop.arrived} arrived · ${pop.waiting.length} being “painted” · ${pop.skipped} skipped` : pop.asked ? `${pop.arrived} popped in from a pack of ${new Set(pop.tiers.flat()).size}` : `${SCENES[this.place].label} · stand-in backdrop`;
+    const pop = this.pop, pack = new Set(pop.tiers.flat()).size;
+    if (real.on && pop.mode === 'live') return `${pop.arrived} painted and arrived · ${pop.waiting.length} waiting on ${config.model} · ${pop.skipped} skipped`;
+    if (real.on) return this.packing ? `Painting the pack · ${this.packing.done} of ${this.packing.total}` : this.missing().length ? `${pack - this.missing().length} of ${pack} sprites are real · the rest are drawn stand-ins` : `All ${pack} sprites in this pack were painted by ${config.model}`;
+    return pop.mode === 'live' ? `${pop.arrived} arrived · ${pop.waiting.length} being “painted” · ${pop.skipped} skipped` : pop.asked ? `${pop.arrived} popped in from a pack of ${pack}` : `${SCENES[this.place].label} · stand-in backdrop`;
   },
   controls() {
-    const pop = this.pop;
+    const pop = this.pop, missing = this.missing().length;
     return [
       choice('Scene', 'scene-choice', Object.entries(SCENES).map(([id, scene]) => [id, scene.label]), this.place, id => this.setPlace(id)),
       choice('Sprites come from', 'source-choice', [['pack', 'A prepared pack · instant'], ['live', 'Painted live · one at a time']], pop.mode, mode => { pop.configure({ mode }); pop.reset(); renderDetail(); }),
-      pop.mode === 'live' ? choice('Each takes about', 'sprite-latency', [['2', '2 seconds'], ['5', '5 seconds'], ['10', '10 seconds'], ['20', '20 seconds']], String(pop.latency), value => pop.configure({ latency: Number(value) })) : null,
+      pop.mode === 'live' && !real.on ? choice('Each takes about', 'sprite-latency', [['2', '2 seconds'], ['5', '5 seconds'], ['10', '10 seconds'], ['20', '20 seconds']], String(this.latency), value => { this.latency = Number(value); pop.configure({ latency: this.latency }); }) : null,
+      pop.mode === 'pack' && (missing || this.packing) ? realButton(this, `Paint this pack · ${missing} sprites · about ${dollars(missing * config.prices.asset)}`, () => this.paintPack()) : null,
     ];
   },
   panel() {
@@ -248,7 +388,11 @@ const popins = {
     if (!this.statsNode) return;
     this.statsNode.replaceChildren(stat(pop.asked, 'ASKED FOR'), stat(pop.arrived, 'ARRIVED'), ...(pop.mode === 'live' ? [stat(pop.waiting.length, 'WAITING'), stat(pop.skipped, 'SKIPPED')] : [stat(pop.kinds.size, 'KINDS USED')]));
     const late = pop.items.length ? pop.items.reduce((sum, item) => sum + item.late, 0) / pop.items.length : 0;
-    this.costNode.textContent = pop.mode === 'live'
+    const pack = new Set(pop.tiers.flat()).size;
+    this.costNode.textContent = real.on && pop.mode === 'live'
+      ? `Real pictures are on: every pop-in is its own request at about ${dollars(config.prices.asset)}, sent one at a time. Sprites on screen arrived ${late.toFixed(1)}s after their note on average.`
+      : real.on ? `Real pictures are on: ${pack - this.missing().length} of this scene’s ${pack} sprites have been painted. “Paint this pack” sends one request for each that is missing, about ${dollars(config.prices.asset)} each; after that every pop-in is free and lands on the note.`
+      : pop.mode === 'live'
       ? `About ${dollars(pop.cost)} so far if each were real, and it keeps growing. Sprites on screen arrived ${late.toFixed(1)}s after their note on average.`
       : `A pack for this scene is ${new Set(pop.tiers.flat()).size} sprites, about ${dollars(pop.packCost)} once. After that every pop-in is free and lands on the note.`;
   },
@@ -263,7 +407,22 @@ const raw = {
   reset() { this.window.reset(); this.captured = null; this.target = null; this.shown = null; this.since = 0; this.captures = 0; this.real = false; this.backdrop.show('', 0); renderDetail(); },
   capture() {
     this.captured = cleanData(this.window.summary()); this.target = portraitFromData(this.captured); this.shown ||= { ...this.target, c: [...this.target.c] };
-    this.since = 0; this.captures++; this.real = false; this.backdrop.show('', .8); renderDetail();
+    this.since = 0; this.captures++;
+    // With real pictures on, each capture is sent unless one is still being painted, and the
+    // last painted picture stays up until the next one lands.
+    if (real.on) { if (!this.painting) this.send(); }
+    else { this.real = false; this.backdrop.show('', .8); }
+    renderDetail();
+  },
+  async send() {
+    const data = this.captured || cleanData(this.window.summary()), number = this.captures, sent = performance.now();
+    this.painting = true; renderDetail();
+    try {
+      const image = await sendReal({ kind: 'data', data, variant: this.variant });
+      // Switched off while it was being painted: the picture is not shown.
+      if (real.on) { await this.backdrop.show(image, 2.5); this.real = true; this.painted = { number, took: (performance.now() - sent) / 1000 }; clearError(); }
+    } catch (error) { realFailed(error); }
+    this.painting = false; renderDetail();
   },
   update(tone, dt, level, playing) {
     this.window.update(tone, dt); this.since += dt; this.backdrop.update(dt);
@@ -276,13 +435,13 @@ const raw = {
   },
   draw(c) { if (this.shown) julia.draw(c, this.shown, palette()); if (this.real) this.backdrop.draw(c); },
   touched() { return Boolean(this.captured); },
-  note() { return this.real ? `Painted for real by ${config.model} from the numbers alone` : this.captured ? `Capture ${this.captures} · local stand-in, not what a model would return` : 'Play for a few seconds and the first capture is taken'; },
+  note() { return this.painting ? `Capture ${this.captures} is with ${config.model} · numbers only` : this.real ? `Painted by ${config.model} from the numbers of capture ${this.painted?.number} alone, in ${this.painted?.took.toFixed(0)}s` : this.captured ? `Capture ${this.captures} · local stand-in, not what a model would return` : 'Play for a few seconds and the first capture is taken'; },
   controls() {
     return [
       choice('Layout', 'variant-choice', Object.entries(DATA_VARIANTS).map(([id, variant]) => [id, variant.label]), this.variant, id => { this.variant = id; remember(); renderDetail(); }),
       el('label', { class: 'check' }, (() => { const tick = el('input', { type: 'checkbox', onchange: event => { this.auto = event.target.checked; } }); tick.checked = this.auto; return tick; })(), 'Capture every 6 seconds'),
       el('button', { type: 'button', text: 'Capture now', onclick: () => this.capture() }),
-      realButton(this, `Send the last capture for real · about ${dollars(config.prices.data)}`, () => ({ kind: 'data', data: this.captured || cleanData(this.window.summary()), variant: this.variant })),
+      realButton(this, `Send the last capture now · about ${dollars(config.prices.data)}`, () => this.send()),
     ];
   },
   panel() {
@@ -291,7 +450,7 @@ const raw = {
     return el('div', { class: 'lab-columns' },
       box('THE WHOLE PROMPT, LIVE', this.liveNode, this.sizeNode),
       box('LAST CAPTURE', el('pre', { class: 'sent', text: this.captured ? dataPrompt(this.captured, this.variant) : 'Nothing captured yet.' }),
-        el('p', { class: 'lab-note', text: config.paid ? 'Paid pictures are switched on. The button above sends this capture once, at low quality.' : 'To see what a model returns, add LAB_PAID=on to .env, restart npm run dev, and a “for real” button appears here. One click is one low-quality picture.' })));
+        el('p', { class: 'lab-note', text: real.on ? `Real pictures are on: each capture is sent as it is taken, at about ${dollars(config.prices.data)}, unless the one before is still being painted.` : `${howToPaint()}${config.paid ? ' Each capture is then one low-quality picture.' : ''}` })));
   },
   tick() {
     if (!this.liveNode) return;
@@ -403,12 +562,17 @@ try {
 styles.air.setKind(STYLES[styles.style].ambience); styles.backdrop.show(`${styles.style}-calm`, 0);
 popins.pop.configure({ tiers: SCENES[popins.place].tiers }); popins.backdrop.show(SCENES[popins.place].image, 0);
 renderGrid(); renderDetail(); updateControls();
-$('footer-status').textContent = 'Lab ready · stand-in pictures only';
+$('footer-status').textContent = standing();
+$('real-switch').addEventListener('change', event => { clearError(); setReal(event.target.checked); });
+$('invite-form').addEventListener('submit', event => { event.preventDefault(); checkInvite($('invite-code').value); });
+$('invite-remove').addEventListener('click', () => { forgetInvite(); renderDetail(); });
+showAccount();
 fetch('/api/lab/config').then(response => response.ok ? response.json() : null).then(found => {
   if (!found) return;
   config = { ...config, ...found }; popins.pop.configure({ price: Number(found.prices?.asset) || .006 });
-  $('paid-status').textContent = config.paid ? `Paid pictures are ON (${config.model}) · each “for real” click is one request` : 'Stand-in pictures only · nothing here is painted by a model';
-  renderDetail();
+  showAccount(); renderDetail();
+  // A code remembered from an earlier visit, here or in the studio, is checked again quietly.
+  if (config.paid && config.invite && invite.code) checkInvite(invite.code, true);
 }).catch(() => { /* Without the server the lab still runs on its stand-ins. */ });
 
 // ── Frame loop ────────────────────────────────────────────────────────────────
@@ -469,7 +633,7 @@ function frame(now) {
     $('stage-center').classList.toggle('hidden', playing || active.touched());
     if (demo) $('demo-progress').firstElementChild.style.width = `${demo.time / DEMO_SECONDS * 100}%`;
     active.tick?.();
-    $('footer-status').textContent = playing && painter.fps ? `Lab ready · stand-in pictures only · ${painter.fps} fps` : 'Lab ready · stand-in pictures only';
+    $('footer-status').textContent = playing && painter.fps ? `${standing()} · ${painter.fps} fps` : standing();
   }
   requestAnimationFrame(frame);
 }

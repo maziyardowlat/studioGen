@@ -8,7 +8,7 @@ npm run dev
 
 Then open http://localhost:5173/lab.html. Use the microphone, **Watch the demo**, or the keyboard (the A–; row and the Q–P row play notes, Space strums; the three sliders set how loud, gritty and wobbly the keys sound).
 
-**No picture in the lab is painted by a model.** Every "generated" picture is a stand-in found online, and the wait for it is simulated. The lab shows the exact text a real request would send, and what it would cost.
+**By default no picture in the lab is painted by a model.** Every "generated" picture is a stand-in found online, and the wait for it is simulated. The lab shows the exact text a real request would send, and what it would cost. Real pictures can be switched on; see below.
 
 ## The four experiments
 
@@ -19,7 +19,7 @@ Then open http://localhost:5173/lab.html. Use the microphone, **Watch the demo**
 | 03 Scene + pop-ins | One still picture; small things pop in as intensity rises. Compares a prepared pack of sprites with painting each one live | `popins.js`, `sprites.js` |
 | 04 Data, no prompt | Sends only the numbers measured from the playing, in four layouts, with no description of a scene | `session.js`, `prompts.js` |
 
-`lab.js` wires them to the page. `server/lab-api.js` is the local API, reached only through `npm run dev`.
+`lab.js` wires them to the page. `server/lab-api.js` is the lab's API. `npm run dev` serves it on localhost, and the three files in `api/lab/` serve it on Vercel.
 
 ## What was measured
 
@@ -33,15 +33,52 @@ Over the 42-second demo (clean, then wobbling, then heavy):
 
 Not measured: what a model returns for experiment 4, real waiting times, and whether transparent sprites come back clean. Those need real requests.
 
-## Switching on a real request
+## Real pictures on the hosted copy
 
-Off by default. To try one picture, add to `.env`:
+The lab is part of the copy on Vercel, at `/lab.html`, with a link from the studio's header. Real pictures are switched on there, behind the same invite codes as Painted sky:
 
-```
-LAB_PAID=on
-```
+- A visitor types their code under **IMAGE MODEL** in the lab's side panel. A code already typed in the studio is picked up without asking, and the other way round.
+- Every real picture is charged to that code's allowance, the same allowance Painted sky draws on. When it is used up the lab says so and goes back to stand-ins.
+- Without a valid code the server paints nothing. Everything else in the lab is free and needs no code.
+- **Paint real pictures** is still off each time the page loads, so a code alone sends nothing.
 
-Restart `npm run dev`. A **for real** button then appears in experiments 02 and 04. One click sends one low-quality request (about half a cent). Nothing is sent automatically, and with `LAB_PAID` unset the route only returns the text it would have sent.
+It needs `OPENAI_API_KEY` and `INVITE_CODES` in the Vercel project, as Painted sky does. The caveats in the main README apply here too: without a Redis store connected, an allowance can reset when Vercel restarts its servers.
+
+On the hosted copy scenes come back as JPEG and sprites as WebP, to stay under Vercel's limit on the size of a reply.
+
+## Real pictures on localhost
+
+If `INVITE_CODES` is set in `.env`, localhost behaves like the hosted copy and asks for a code. Otherwise two things must both be on before anything is sent to the image model.
+
+1. In `.env`, then restart `npm run dev`:
+
+   ```
+   LAB_PAID=on
+   LAB_BUDGET=1
+   ```
+
+2. On the lab page, tick **Paint real pictures** in the side panel. It is off every time the page loads.
+
+While it is on, the experiments send their requests instead of showing stand-ins, all at low quality:
+
+| | What is sent | Estimated price |
+|---|---|---|
+| 02 Style prompts | One picture per repaint while you play. The next is asked for 5 seconds of playing after the last one lands. **Paint this now** sends one without playing | about US$0.005 each |
+| 03 Scene + pop-ins, prepared pack | **Paint this pack** sends one request for each sprite the scene uses (8 for the castle). They are kept until the page is reloaded | about US$0.006 each |
+| 03 Scene + pop-ins, painted live | Every pop-in is its own request, one at a time. It appears when its picture comes back | about US$0.006 each |
+| 04 Data, no prompt | Each capture, unless the one before is still being painted. **Send the last capture now** sends one by hand | about US$0.005 each |
+
+Experiment 01 draws everything in the browser and never sends anything. The still backdrop in experiment 03 is always a stand-in.
+
+What keeps the bill small:
+
+- **A spending limit.** The server counts what it has sent and refuses once `LAB_BUDGET` dollars are reached (default 1, at most 20). The count starts again when `npm run dev` is restarted. The side panel shows the running total.
+- **A failure switches it off.** A refusal, a timeout or the limit turns **Paint real pictures** off and says why. Nothing is retried.
+- **One at a time.** Only one picture is ever being painted.
+
+The amounts are estimates from the price list, not what was billed, so set a monthly budget on the OpenAI project as well. With `LAB_PAID` unset the route only returns the text it would have sent.
+
+This path has been tested end to end against a made-up image service only. No real picture has been painted through it yet, so real waiting times, and whether sprites come back with clean transparent edges, are still unknown.
 
 Optional, for artist genres from Spotify instead of iTunes:
 
@@ -59,11 +96,11 @@ SPOTIFY_CLIENT_SECRET=…
 
 ## Where the stand-in pictures came from
 
-All in `lab/assets/`, used only on this local page. The lab is listed in `.vercelignore`, so it is never uploaded.
+All in `lab/assets/`, and used only on the lab page, on localhost and on the hosted copy.
 
 | File | Source |
 |---|---|
-| `anime-calm`, `anime-meadow`, `anime-building`, `anime-intense` | Stills from *Howl's Moving Castle*, from Studio Ghibli's own gallery (ghibli.jp/works/howl), which the studio released for people to use freely within common sense. They are in the repository so the lab works after a clone, but they remain the studio's pictures: keep them to this test page and out of the hosted app. |
+| `anime-calm`, `anime-meadow`, `anime-building`, `anime-intense` | Stills from *Howl's Moving Castle*, from Studio Ghibli's own gallery (ghibli.jp/works/howl), which the studio released for people to use freely within common sense. They remain the studio's pictures: they are shown on the lab page as stand-ins and are not part of the studio itself. |
 | `winter-calm` | Claude Monet, *The Magpie* (1868–69) |
 | `winter-building` | Caspar David Friedrich, *Winter Landscape with Church* (1811) |
 | `winter-intense` | J. M. W. Turner, *Snow Storm – Steam-Boat off a Harbour's Mouth* (1842) |

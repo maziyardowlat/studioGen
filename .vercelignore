@@ -1,0 +1,15 @@
+# Never upload secrets. With this file present the .gitignore is not consulted.
+.env
+.env.*
+!.env.example
+node_modules
+# A leading slash means "only at the top": plain "artwork" would also drop api/artwork.
+/artwork
+/murals
+/dist
+/site
+/tests
+.claude
+.openai
+.artifacts
+.DS_Store

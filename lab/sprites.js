@@ -99,14 +99,18 @@ const SHAPES = {
 };
 export const SPRITE_KINDS = Object.keys(SHAPES);
 
-export function drawPopIns(c, scene, wind = 0) {
+// `painted` may return a real picture for an item (one painted by the image model); without one
+// the drawn stand-in is used. A painted sprite is square and drawn a little larger than its
+// stand-in, because the model leaves a margin around the thing.
+export function drawPopIns(c, scene, wind = 0, painted = null) {
   c.save();
   for (const item of scene.items) {
-    const [dx, dy, turn] = motion(item, wind), size = item.size * pop(item.age / .45);
+    const [dx, dy, turn] = motion(item, wind), size = item.size * pop(item.age / .45), picture = painted?.(item);
     c.save();
     c.globalAlpha = clamp(item.age / .08) * clamp((item.life - item.age) / 2.5);
     c.translate(item.x + dx, item.y + dy); c.rotate(turn);
-    SHAPES[item.kind](c, size, item);
+    if (picture) c.drawImage(picture, -size * 1.4, -size * 1.4, size * 2.8, size * 2.8);
+    else SHAPES[item.kind](c, size, item);
     c.restore();
     if (item.age < .5) {
       // A ring where it landed, so the arrival is noticed even if the player is not looking there.

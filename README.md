@@ -57,6 +57,31 @@ Things to know before relying on it:
 - A failure is never retried automatically, and it turns the plan off.
 - Both plans have been tested against a stand-in image provider only. No real image has been generated through this path yet, so how the pictures look, and how well they match the built-in sky, is unchecked.
 
+## Sharing a copy on Vercel
+
+The project deploys to Vercel as it is: `vercel.json` builds the pages into `site/` and the four files in `api/artwork/` serve the painted pictures. Painting, murals added in the page and the living sky are open to anyone with the link and cost nothing to serve. Painted sky is the only paid part, and on a hosted copy it is locked behind invite codes.
+
+```sh
+npx vercel login
+npx vercel --prod
+```
+
+Painted sky stays off until both of these are set in the Vercel project (Settings → Environment Variables, or `npx vercel env add <NAME> production`), followed by another `npx vercel --prod`:
+
+- `OPENAI_API_KEY`: the same key as in `.env`.
+- `INVITE_CODES`: who may use Painted sky, as `name:code:dollars` separated by commas, for example `sara:evening-piano-48213:3`. The name is only a label for you. The code is what you send the person; it needs at least 8 characters, no colon or comma, and should be long and hard to guess. The dollars are that code's allowance, counted with the price estimates in `server/artwork-api.js`.
+
+A visitor types the code once under Living sky; the browser remembers it and **Remove code** forgets it. The server checks the code on every paid request and refuses when the allowance is spent. Changing a person's code gives them a fresh allowance.
+
+Things to know:
+
+- **The allowance needs a store to be dependable.** Vercel starts and stops its servers freely, and each start forgets what was spent. Connect an Upstash Redis store to the project (Vercel dashboard → Storage) and the count is kept there; it is picked up from `KV_REST_API_URL` and `KV_REST_API_TOKEN`, or the `UPSTASH_REDIS_REST_*` pair. Without one, a code still gates access but its allowance can reset. `/api/artwork/config` reports which is in use as `allowanceStore`. The Redis path has been tested against a stand-in only.
+- **Set a monthly budget on the OpenAI project too.** That is the only real cap on the bill.
+- Hosted pictures are requested as JPEG, because Vercel refuses replies above 4.5 MB and a PNG this size can exceed that. No real picture has been painted through the hosted path yet.
+- A timed-out picture keeps its charge against the code, since OpenAI may still bill it. A picture OpenAI refuses is handed back.
+- `.vercelignore` keeps `.env`, the murals folder, original artwork and tests out of the upload.
+- To try the invite flow on localhost, set `INVITE_CODES` in `.env`. With it unset, localhost paints without a code as before.
+
 ## Recording and controls
 
 **Capture a performance** records the painting with your microphone audio as a 1280 × 720 WebM. **F** toggles fullscreen, **H** hides overlays.
@@ -72,13 +97,14 @@ Things to know before relying on it:
 - `src/sky.js`: the living sky's weather and the session summary, with no drawing code
 - `src/sky-view.js`: the still backdrop and the drawing of what playing adds
 - `src/demo-performance.js`: the built-in demo
-- `tests/brush-painting.test.mjs`, `tests/living-sky.test.mjs`: tests for the above
+- `server/artwork-api.js`: painted pictures, invite codes and allowances; `server/hosted.js` and `api/artwork/`: the Vercel entry points
+- `tests/brush-painting.test.mjs`, `tests/living-sky.test.mjs`, `tests/invite-codes.test.mjs`: tests for the above
 
 The microphone, room calibration, tone learning and recorder modules are shared with the earlier version.
 
 ## Lab
 
-Four experiments on other things playing could paint (fractals, style presets, a still scene with pop-ins, data with no prompt) are at http://localhost:5173/lab.html while `npm run dev` is running. They are local only and paint nothing with a model unless `LAB_PAID=on` is set. See [lab/README.md](lab/README.md).
+Four experiments on other things playing could paint (fractals, style presets, a still scene with pop-ins, data with no prompt) are at `/lab.html`, linked from the studio's header, on localhost and on the Vercel copy. They show stand-in pictures unless real pictures are switched on in the page; on the Vercel copy that needs the same invite code as Painted sky and is charged to the same allowance. See [lab/README.md](lab/README.md).
 
 ---
 
