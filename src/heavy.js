@@ -81,7 +81,7 @@ export function split(notes){
   }
   const line=octaveLine(melody,clean);
   for(const n of melody)if(!line.includes(n))used.delete(sorted.find(m=>m.time===n.time && m.pitch===n.pitch));
-  return {melody:line,accompaniment:sorted.filter(n=>!used.has(n)),heard:clean};
+  return {melody:line,accompaniment:sorted.filter(n=>!used.has(n))};
 }
 
 // Where the pianist doubles the tune in octaves, the tune is the doubled notes. A lone, quieter
@@ -224,7 +224,7 @@ export function scale(notes){
 export function analyze(notes,duration){
   const parts0=split(notes);
   const beat=pulse(parts0.accompaniment,parts0.melody);
-  const {melody,accompaniment}=mainTune(parts0.melody,parts0.accompaniment,parts0.heard,beat);
+  const {melody,accompaniment}=mainTune(parts0.melody,parts0.accompaniment,beat);
   const chordList=chords(accompaniment,melody,duration,beat);
   const parts=sections(accompaniment,chordList,duration);
   const roots=new Set(chordList.map(c=>c.root));
@@ -233,11 +233,12 @@ export function analyze(notes,duration){
     tuning:roots.has(2) || accompaniment.some(n=>n.pitch===38 || n.pitch===26)?'Drop D':'E standard'};
 }
 
-// The tune a single guitar should play. Two things a piano does sound like stray double notes on
-// guitar: striking the same note again before the tune moves on (a guitarist lets it ring), and
-// a quiet note struck as part of the right hand's chord rather than the tune. Both are left to
-// the accompaniment; the main notes, which land on the tune's big beats, always stay.
-function mainTune(melody,accompaniment,heard,beat){
+// The tune a single guitar should play. The main notes, which land on the tune's big beats,
+// always stay. Between them, three things a piano does sound like stray extra notes on guitar,
+// and are left to the accompaniment: striking the same note again before the tune moves on (a
+// guitarist lets it ring); a note clearly quieter than the tune around it (an inner voice of the
+// right hand, not the tune); and the rolled chord after the tune's final note.
+function mainTune(melody,accompaniment,beat){
   const tune=attacks(melody);
   const steps=tune.slice(1).map((t,i)=>t-tune[i]).filter(g=>g>=beat*2.5 && g<=beat*6);
   if(steps.length<6)return {melody,accompaniment};
@@ -252,9 +253,10 @@ function mainTune(melody,accompaniment,heard,beat){
     const before=melody.slice(0,i).reverse().find(main),after=melody.slice(i+1).find(main);
     const ref=Math.max(before?.level??0,after?.level??0),last=kept.at(-1);
     const repeat=last && last.pitch===n.pitch && n.time-last.time<big*1.1;
-    const chordTone=n.level<ref*.7 && heard.some(m=>m.pitch>=55 && m.pitch!==n.pitch && Math.abs(m.time-n.time)<.06);
+    const quiet=n.level<ref*.75;
+    const ending=before && !after && n.time-before.time<big*1.5;
     if(repeat){last.duration=Math.max(last.duration,n.time+n.duration-last.time)}
-    if(repeat || chordTone){dropped.push(n);return}
+    if(repeat || quiet || ending){dropped.push(n);return}
     kept.push(n);
   });
   return {melody:kept,accompaniment:[...accompaniment,...dropped].sort((a,b)=>a.time-b.time||a.pitch-b.pitch)};

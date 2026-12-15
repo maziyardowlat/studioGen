@@ -207,8 +207,16 @@ test('the tune drops re-struck notes and quiet chord tones, never the main notes
   // A softer re-strike of the main note, and a quiet G4 struck with an F4 as a right-hand chord.
   notes.push(note(steps[5]+.5,[62,65,67,69][5%4],.3,.55));
   notes.push(note(steps[9]+.4,67,.3,.3),note(steps[9]+.41,65,.3,.3));
-  const a=analyze(notes,end+1);
-  assert.deepEqual(a.melody.map(n=>n.pitch),steps.map((_,k)=>[62,65,67,69][k%4]));
+  // A short, quiet inner note between two main notes, and a chord rolled after the final note.
+  notes.push(note(steps[14]+.5,60,.1,.4));
+  const last=steps.at(-1);
+  notes.push(note(last+.45,65,.4,.5),note(last+.62,62,.4,.52));
+  // A passing note nearly as loud as the tune stays.
+  notes.push(note(steps[18]+.5,64,.4,.58));
+  const a=analyze(notes,end+2);
+  const tune=steps.map((_,k)=>[62,65,67,69][k%4]);
+  tune.splice(19,0,64);
+  assert.deepEqual(a.melody.map(n=>n.pitch),tune);
 });
 test('a chord change heard just after a beat is played on that beat',()=>{
   const beats=[0,.5,1,1.5,2,2.5,3];
