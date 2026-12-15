@@ -36,6 +36,18 @@ test('a right hand doubling the bass is kept, and a ghost never comes before its
   const ghost=split([note(0,74,1,.7),note(0,50,.9,.8),note(0,69,.3,.4)]);
   assert.deepEqual(ghost.melody.map(n=>n.pitch),[74]);
 });
+test('a tune doubled in octaves is played as the doubled notes only',()=>{
+  const tune=[74,77,79,81,74,77,79,77];
+  const notes=[];
+  tune.forEach((p,i)=>notes.push(note(i*1.1,p,1,.65),note(i*1.1+.08,p+12,.9,.6)));
+  // Quiet single notes between the doubled ones: an inner voice the guitar should leave out.
+  notes.push(note(.6,74,.3,.42),note(3.9,77,.2,.34),note(6.2,74,.3,.46));
+  assert.deepEqual(split(notes).melody.map(n=>n.pitch),tune);
+  // Without the octaves, the same quiet notes are part of the tune.
+  const single=tune.map((p,i)=>note(i*1.1,p,1,.65));
+  single.push(note(.6,74,.3,.42),note(3.9,77,.2,.34));
+  assert.equal(split(single).melody.length,10);
+});
 test('repeated detections of one held melody note become one note',()=>{
   const {melody}=split([note(0,74,.09,.6),note(.1,74,1,.6)]);
   assert.equal(melody.length,1);

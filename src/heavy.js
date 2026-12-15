@@ -48,10 +48,11 @@ function withoutGhosts(sorted){
 // The lead is the singing top voice: strong, sustained and close to the last melody note.
 // Everything else is the accompaniment the rhythm guitar and bass follow.
 export function split(notes){
-  const sorted=withoutGhosts(notes
+  const clean=notes
     .filter(n=>Number.isFinite(n.time+n.pitch+n.duration+n.level) && n.duration>0 && n.time>=0)
     .map(n=>({time:n.time,pitch:Math.round(n.pitch),duration:n.duration,level:clamp(n.level,0,1)}))
-    .sort((a,b)=>a.time-b.time||a.pitch-b.pitch));
+    .sort((a,b)=>a.time-b.time||a.pitch-b.pitch);
+  const sorted=withoutGhosts(clean);
   const events=[];
   for(const n of sorted){
     if(!events.length || n.time-events.at(-1)[0].time>.06)events.push([]);
@@ -76,7 +77,24 @@ export function split(notes){
     if(last && top.time-last.time<.11 && top.level<last.level)continue;
     melody.push({...top});used.add(top);lead=top.pitch;
   }
-  return {melody,accompaniment:sorted.filter(n=>!used.has(n))};
+  const line=octaveLine(melody,clean);
+  for(const n of melody)if(!line.includes(n))used.delete(sorted.find(m=>m.time===n.time && m.pitch===n.pitch));
+  return {melody:line,accompaniment:sorted.filter(n=>!used.has(n))};
+}
+
+// Where the pianist doubles the tune in octaves, the tune is the doubled notes. A lone, quieter
+// note between them is an inner voice or a misread, and a single guitar line leaves it out.
+function octaveLine(melody,notes){
+  const doubled=n=>notes.some(m=>Math.abs(m.pitch-n.pitch)===12 && m.time>=n.time-.1 && m.time<=n.time+.25);
+  const paired=melody.filter(doubled);
+  return melody.filter(n=>{
+    if(paired.includes(n))return true;
+    const near=paired.filter(m=>Math.abs(m.time-n.time)<4);
+    const around=melody.filter(m=>Math.abs(m.time-n.time)<4);
+    // Only where much of the tune nearby is doubled, as in a bare octave intro.
+    if(near.length<4 || near.length<around.length*.35)return true;
+    return n.level>=.85*median(near.map(m=>m.level));
+  });
 }
 
 // The left hand's attack times, one per cluster.
