@@ -84,10 +84,32 @@ function paintMusician(canvas,part,cues,time) {
   g.restore();
 }
 
+// Give the decoder time to produce frames after a seek. Small drift can
+// be corrected continuously without interrupting motion.
+export function syncStageVideo(video,time,playing,lastSeek,now){
+  const target=Math.min(time,video.duration);
+  const delta=target-video.currentTime;
+  const running=playing && time<video.duration;
+  if(!running)video.pause();
+  if(video.seeking)return lastSeek;
+  if(!running || video.paused || (Math.abs(delta)>.24 && now-lastSeek>900)){
+    video.playbackRate=1;
+    if(Math.abs(delta)>.015){
+      video.currentTime=target;
+      lastSeek=now;
+    }
+  }else{
+    const rate=Math.abs(delta)<.035?1:1+Math.max(-.06,Math.min(.06,delta*.5));
+    if(Math.abs(video.playbackRate-rate)>.005)video.playbackRate=rate;
+  }
+  if(running && video.paused && !video.ended)video.play().catch(()=>{});
+  return lastSeek;
+}
+
 export function setupStage(tracks,level,refresh) {
   const panel=document.getElementById('stage'),toggle=document.getElementById('band-view');
   const video=document.getElementById('band-video'),message=document.getElementById('video-message');
-  let url,manual=false;
+  let url,manual=false,lastSeek=-Infinity;
   const players=tracks.slice(1).map(track=>{
     const button=document.createElement('button'),canvas=document.createElement('canvas');
     canvas.width=440;canvas.height=484;canvas.setAttribute('aria-hidden','true');
@@ -130,10 +152,7 @@ export function setupStage(tracks,level,refresh) {
   return {attach,pause:()=>video.pause(),draw(time,playing){
     if(panel.hidden)return;
     if(!video.hidden && video.readyState>=1){
-      const target=Math.min(time,video.duration);
-      if(!video.seeking && Math.abs(video.currentTime-target)>(playing?.12:.015))video.currentTime=target;
-      if(!playing || time>=video.duration)video.pause();
-      else if(video.paused && !video.ended)video.play().catch(()=>{});
+      lastSeek=syncStageVideo(video,time,playing,lastSeek,performance.now());
     }
     for(const {track,button,canvas} of players){
       const active=button.ariaPressed==='true' && level(track)>0;

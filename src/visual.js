@@ -83,58 +83,110 @@ function stageLimb(g,x1,y1,x2,y2,x3,y3,width){
   g.lineWidth=width;g.lineCap='round';g.lineJoin='round';
   g.beginPath();g.moveTo(x1,y1);g.lineTo(x2,y2);g.lineTo(x3,y3);g.stroke();
 }
-// One player in silhouette: boots, legs apart, a tapered body, long hair, and a guitar or bass
-// slung low with the picking hand at the strings and the fretting hand along the neck. strum
-// moves the picking hand (-1 above the strings, 1 below), fret runs 0 (by the headstock) to 1
-// (by the body), nod tips the head and hair forward, rim is how bright the light behind is.
-function stagePlayer(g,x,base,size,{strum=0,fret=.5,nod=0,rim=.2,colour='#efe6cc',bass=false}){
-  const ink='#050605',wood='#0d100d',u=size;
-  const hip=base-u*.47,shoulder=base-u*.79,lean=u*.012*nod;
-  const hx=x+u*.01+u*.03*nod,hy=base-u*.88+u*.03*nod;
-  const bodyX=x+u*.035,bodyY=base-u*.46,angle=.38,dx=-Math.cos(angle),dy=-Math.sin(angle),neck=u*(bass?.47:.38);
-  const along=neck*(.93-.6*Math.min(1,Math.max(0,fret))),fx=bodyX+dx*along,fy=bodyY+dy*along;
-  const pickX=bodyX+u*.035,pickY=bodyY-u*.01+strum*u*.045;
-  stageBacklit(g,colour,rim,glow=>{
-    g.fillStyle=ink;g.strokeStyle=ink;
-    // Legs in a wide stance, and boots.
-    stageLimb(g,x-u*.04,hip,x-u*.085,base-u*.22,x-u*.115,base-u*.02,u*.058);
-    stageLimb(g,x+u*.04,hip,x+u*.09,base-u*.22,x+u*.125,base-u*.02,u*.058);
-    for(const [fx2,dir] of [[x-u*.115,-1],[x+u*.125,1]]){g.beginPath();g.ellipse(fx2+dir*u*.02,base-u*.012,u*.045,u*.02,0,0,Math.PI*2);g.fill()}
-    // Body: narrow at the waist, broad at the shoulders.
-    g.beginPath();
-    g.moveTo(x-u*.07,hip);g.lineTo(x+u*.07,hip);
-    g.quadraticCurveTo(x+u*.09+lean,hip-u*.18,x+u*.115+lean,shoulder+u*.02);
-    g.quadraticCurveTo(x+lean,shoulder-u*.035,x-u*.115+lean,shoulder+u*.02);
-    g.quadraticCurveTo(x-u*.09+lean,hip-u*.18,x-u*.07,hip);
-    g.fill();
-    // Neck, head and long hair falling past the shoulders, swinging forward with a nod.
-    stageLimb(g,x+lean,shoulder,x+lean,shoulder,hx,hy+u*.04,u*.045);
-    g.beginPath();g.ellipse(hx,hy,u*.05,u*.06,.15*nod,0,Math.PI*2);g.fill();
-    const swing=u*.05*nod;
-    g.beginPath();
-    g.moveTo(hx-u*.05,hy-u*.02);
-    g.quadraticCurveTo(hx-u*.085,hy+u*.08,hx-u*.08+swing*.6,shoulder+u*.1);
-    g.lineTo(hx-u*.02+swing,shoulder+u*.075+u*.02*nod);
-    g.lineTo(hx+u*.04+swing*1.2,shoulder+u*.09+u*.03*nod);
-    g.quadraticCurveTo(hx+u*.075,hy+u*.06,hx+u*.05,hy-u*.02);
-    g.quadraticCurveTo(hx,hy-u*.09,hx-u*.05,hy-u*.02);
-    g.fill();
-    // The instrument: a double-cut body and a long neck, a shade lighter than the player.
-    if(!glow)g.fillStyle=g.strokeStyle=wood;
-    g.save();g.translate(bodyX,bodyY);g.rotate(angle);
-    const bw=u*(bass?.13:.115);
-    g.beginPath();g.ellipse(bw*.15,0,bw,bw*.68,0,0,Math.PI*2);g.fill();
-    g.beginPath();g.ellipse(-bw*.6,0,bw*.62,bw*.5,0,0,Math.PI*2);g.fill();
-    g.fillRect(-bw*.2-neck,-u*.015,neck,u*.03);
-    g.beginPath();g.moveTo(-neck-bw*.2,-u*.02);g.lineTo(-neck-bw*.2-u*.075,-u*.028);g.lineTo(-neck-bw*.2-u*.075,u*.014);g.lineTo(-neck-bw*.2,u*.016);g.closePath();g.fill();
-    if(!glow && rim>.3){g.globalAlpha=Math.min(.5,(rim-.3)*.8);g.fillStyle=colour;g.fillRect(-bw*.2-neck,-u*.002,neck+bw*.6,Math.max(.6,u*.003));g.globalAlpha=1}
-    g.restore();
-    // Arms: the picking arm over the body, the fretting arm reaching along the neck.
-    g.strokeStyle=ink;
-    stageLimb(g,x+u*.1+lean,shoulder+u*.03,x+u*.155,shoulder+u*.19,pickX,pickY,u*.046);
-    stageLimb(g,x-u*.1+lean,shoulder+u*.03,(x-u*.1+fx)/2-u*.015,(shoulder+fy)/2+u*.1,fx,fy,u*.042);
-    g.fillStyle=ink;g.beginPath();g.arc(fx,fy,u*.026,0,Math.PI*2);g.arc(pickX,pickY,u*.024,0,Math.PI*2);g.fill();
-  });
+// Cache the fixed outlines. All coordinates are in a 200-unit figure space.
+const outlines=new Map();
+function stagePlayer(g,x,base,size,role,pose,colour){
+  const {strum,fret,nod,sway,rim}=pose,lead=role==='lead',bass=role==='bass';
+  const ink='#090b0d',edge=stageRGBA(colour,.35+.38*rim);
+  const shirt=lead?'#333b32':bass?'#253341':'#413239';
+  const wide=lead?35:bass?22:29,hip=sway*3,shoulder=sway*6-4*nod;
+  const drop=nod*5,neck=bass?91:76,angle=(lead?.51:bass?.34:.27)+sway*.048-nod*.09;
+  const bx=6+hip,by=(lead?-99:bass?-92:-87)+drop;
+  const point=(a,b)=>[bx+a*Math.cos(angle)-b*Math.sin(angle),by+a*Math.sin(angle)+b*Math.cos(angle)];
+  const [fx,fy]=point(-neck+9+fret*(neck-38),1),[px,py]=point(1-strum*2,strum*(lead?6:bass?4:10));
+  g.save();g.translate(x,base);g.scale(size/200,size/200);
+  g.lineJoin=g.lineCap='round';
+  function shape(d,fill,stroke,width=1){
+    if(!outlines.has(d))outlines.set(d,new Path2D(d));
+    const path=outlines.get(d);
+    g.fillStyle=fill;g.fill(path);
+    if(stroke){g.strokeStyle=stroke;g.lineWidth=width;g.stroke(path)}
+  }
+  function segment(c,w,a,b,d,e){g.strokeStyle=c;stageLimb(g,a,b,a,b,d,e,w)}
+  function oval(c,a,b,w,h){
+    g.fillStyle=c;g.beginPath();g.ellipse(a,b,w,h,0,0,Math.PI*2);g.fill();
+  }
+  oval('#0009',0,0,wide+21,4);
+  // The feet stay planted as weight shifts through the knees.
+  for(const side of [-1,1]){
+    const foot=side*wide,knee=foot*.72+hip-4*nod;
+    for(const [c,width] of [[ink,20],['#202328',15]]){
+      segment(c,width,hip+side*9,-91+drop,knee,-49+drop);
+      segment(c,width-4,knee,-49+drop,foot,-10);
+    }
+    segment(edge,1.3,knee+side*7,-48,foot+side*6,-12);
+    g.save();g.translate(foot,0);g.scale(side,1);
+    shape('M-8 0 L-7 -13 L6 -13 Q7 -7 16 -6 L18 0Z',ink);
+    segment(edge,1,-7,-1,17,-1);g.restore();
+  }
+  g.save();g.translate(hip,-93+drop);g.rotate((shoulder-hip)/65);
+  g.shadowColor=colour;g.shadowBlur=3+rim*7;
+  shape('M-18 8 L-22 -35 Q-35 -65 -12 -68 L12 -68 Q32 -66 22 -39 L18 8Z',shirt,edge);
+  g.shadowBlur=0;
+  shape('M-13 -67 L0 -54 L12 -67 L11 1 L-9 1Z',ink);
+  shape('M-23 -54 L-12 -68 L-5 -34Z M22 -56 L12 -68 L6 -30Z',edge);
+  segment(ink,6,17,-63,-12,-7);segment(edge,1,19,-63,-10,-7);
+  g.translate(0,-82);g.rotate(-.14-.43*nod);
+  oval(ink,0,12,7,10);
+  shape('M-11 -6 Q-6 -18 9 -9 L10 6 L-4 15 L-10 12 L-10 7 L-14 5 L-11 1Z','#af8067',ink,2);
+  segment(ink,3,-11,0,-4,1);
+  if(lead){
+    shape('M-13 1 Q-18 -18 0 -19 Q16 -19 16 -1 Q18 17 28 29 L14 23 L15 33 Q2 21 3 0 L-6 -6Z',ink,edge);
+    segment('#be6047',4,-12,-5,13,-9);
+  }else if(bass){
+    shape('M-15 -3 Q-12 -23 6 -17 Q17 -14 13 3 L2 -4Z','#50617a',edge);
+    shape('M-10 8 L4 5 L7 15 L-4 20Z',ink);
+  }else{
+    shape('M-14 -4 L-10 -15 L-6 -12 L1 -20 L5 -16 L14 -17 L12 -10 Q21 -4 9 12 L2 -4Z',ink,edge);
+    segment(ink,4,-12,2,-4,3);
+  }
+  g.restore();
+  function arm(side,ex,ey,tx,ty){
+    const sx=shoulder+side*20,sy=-148+drop;
+    segment(ink,17,sx,sy,ex,ey);segment(shirt,13,sx,sy,ex,ey);
+    segment(ink,13,ex,ey,tx,ty);segment('#926851',9,ex,ey,tx,ty);
+    segment(ink,12,tx+(ex-tx)*.23,ty+(ey-ty)*.23,tx,ty);
+  }
+  arm(-1,(fx+shoulder-20)/2-6,Math.max(fy+14,-94+drop),fx,fy);
+  g.save();g.translate(bx,by);g.rotate(angle);
+  shape(lead?'M-26 -19 L2 -13 L25 -22 L17 0 L26 21 L0 12 L-23 19 L-11 0Z':
+    'M-28 -17 Q-10 -11 0 -17 C28 -30 33 26 6 20 Q-5 13 -21 15 Q-9 2 -28 -17Z',
+    lead?'#a74232':bass?'#356075':'#b07b38',colour,1.5);
+  shape('M-12 -9 Q-3 -4 9 -12 L6 11 L-12 7Z','#e2d4b4');
+  g.fillStyle=ink;g.fillRect(-neck,-4,neck,8);g.fillRect(7,-7,4,14);
+  g.translate(-neck,0);
+  shape('M0 -4 L-17 -7 L-14 3 L0 4Z',ink,edge);
+  for(let i=0;i<4;i++)oval(colour,-14+i*4,-6,1.2,1.7);
+  g.fillStyle=edge;
+  for(let i=6;i<neck-9;i+=6)g.fillRect(i,-3,1,6);
+  g.fillStyle=colour;g.fillRect(0,-.6,neck+9,1.2);g.restore();
+  arm(1,shoulder+33+strum*2,-117+drop+strum*4,px,py);
+  for(const [a,b] of [[fx,fy],[px,py]]){
+    oval(ink,a,b,7,7);oval('#d19c79',a,b,5.5,5);
+    segment('#ffdbad',1.6,a-3,b-3,a+2,b-4);
+  }
+  g.restore();
+}
+
+// Approach the next fret before the attack. Derive motion from time so a seek
+// and a continuous playback frame always give the same pose.
+function playerPose(stage,role,event,t,beat){
+  const i=stageFind(stage.starts[role],t),next=stage[role][i+1];
+  const lead=role==='lead',bass=role==='bass';
+  const position=e=>Math.max(0,Math.min(1,lead?(e.pitch-52)/34:bass?(e.pitch-24)/22:(e.root-36)/16));
+  const ease=x=>x*x*(3-2*x);
+  const approach=duration=>ease(Math.max(0,1-event.until/Math.min(duration,event.since+event.until)));
+  const current=i<0?.4:position(event);
+  const fret=next?current+(position(next)-current)*approach(.115):current;
+  const direction=(e,index)=>lead||bass?(index%2?-1:1):e.up?-1:1;
+  const age=event.since,wind=approach(.055);
+  const stroke=age<.22?Math.sin(Math.PI*Math.min(1,age/.22)**.62):0;
+  const strum=direction(event,i)*stroke*(1-wind)-(next?direction(next,i+1)*wind*(1-wind)*2:0);
+  const accent=age<.45?Math.sin(Math.PI*age/.45)*Math.exp(-age*5):0;
+  const sway=Math.sin(t*(bass?1.9:lead?2.5:2.2)+(lead?2:bass?4:0));
+  const vibrato=lead&&event.sounding?Math.sin(t*32)*Math.min(.028,event.vibrato*.15)*Math.min(1,age*4):0;
+  return {fret:fret+vibrato,strum,sway,nod:beat*(lead?.55:.85)+accent*.6,
+    rim:.2+(event.sounding?.3:0)+.5*Math.exp(-age/.16)};
 }
 
 export function createRolls(pianoCanvas,bandCanvas){
@@ -276,17 +328,11 @@ export function createRolls(pianoCanvas,bandCanvas){
     for(const [x,y,r] of [[dx-W*.035,H*.55,W*.025],[dx+W*.035,H*.55,W*.025],[snareAt[0],snareAt[1],W*.028]]){g.beginPath();g.ellipse(x,y,r,r*.3,0,0,Math.PI*2);g.fill()}
     g.fillStyle=stageRGBA('#efe6cc',.1+.5*snare);g.beginPath();g.ellipse(snareAt[0],snareAt[1]-1,W*.028,W*.028*.3,0,0,Math.PI*2);g.fill();
     // Guitarists and bassist.
-    const r=s.rhythm,rPlaying=r.sounding || r.since<.6;
-    const rDir=r.up?-1:1,travel=Math.min(1,r.since/.04),back2=Math.max(0,1-r.until/.06);
-    const rStrum=rPlaying?(rDir*(2*travel-1))*(1-back2)-back2:0;
-    stagePlayer(g,W*.15,H*.92,H*.5,{strum:rStrum,fret:r.root?(r.root-36)/16:.2,
-      nod:(r.open && r.since<1?pulse(r.since,.25):0)*.8+(s.intensity>=4?.4*kick:0),rim:rPlaying?.35+.65*pulse(r.since,.15):.1,colour:'#efe6cc'});
-    const b=s.bass,bPlaying=b.sounding || b.since<.6;
-    stagePlayer(g,W*.83,H*.92,H*.52,{strum:bPlaying?.6*pulse(b.since,.08):0,fret:b.pitch?(b.pitch-24)/22:.3,
-      nod:s.intensity>=4?.5*kick:.2*kick,rim:bPlaying?.3+.5*pulse(b.since,.18):.1,colour:'#a9c7da',bass:true});
-    const l=s.lead,vib=l.sounding && l.since>.28?Math.sin(t*2*Math.PI*5.2)*.012*Math.min(1,l.vibrato*6):0;
-    stagePlayer(g,W*.36,H*.96,H*.55,{strum:l.sounding?(Math.round(l.time*50)%2?1:-1)*pulse(l.since,.07):0,
-      fret:l.pitch?Math.min(1,Math.max(0,(l.pitch-52)/34))+vib:.5,nod:s.intensity>=4?.3*kick:0,rim:.25+.75*leadLight,colour:'#d6ed9b'});
+    const age=s.drums.kick.since;
+    const beat=age<.46?Math.sin(Math.PI*age/.46)*level:0;
+    for(const [role,x,y,size,colour] of [
+      ['rhythm',.15,.92,.5,'#efe6cc'],['bass',.83,.92,.52,'#a9c7da'],['lead',.36,.96,.55,'#d6ed9b']
+    ])stagePlayer(g,W*x,H*y,H*size,role,playerPose(stage,role,s[role],t,beat),colour);
     // A soft vignette keeps the eye in the middle.
     const vignette=g.createRadialGradient(W/2,H*.55,H*.3,W/2,H*.55,W*.75);
     vignette.addColorStop(0,'rgba(0,0,0,0)');vignette.addColorStop(1,'rgba(0,0,0,.55)');

@@ -13,3 +13,5 @@ node_modules
 .openai
 .artifacts
 .DS_Store
+
+/.local-demos

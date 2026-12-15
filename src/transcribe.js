@@ -6,6 +6,7 @@ import {extractAAC} from './movie.js';
 import {spectral,neural,arrange,modes,midi,suggestCapo,rhythm,tuning} from './transcription.js';
 import {analyze,autoPlan,normalizePlan,perform,describe,tabNotes,rhythmTab,TUNINGS,RIG,FEEL,LEVELS,RHYTHMS,LEADS,DRUMS} from './heavy.js';
 import {renderRig,RATE} from './amp.js';
+import {setupDemoRecorder} from './demo-recorder.js';
 import {createRolls} from './visual.js';
 
 const el=id=>document.getElementById(id);
@@ -13,6 +14,7 @@ const status=text=>el('status').textContent=text;
 let rhythmNotes,ctx,original,notes,bpm,groups,guitar,started,current=-1,playing=[],busy=false,revision=0;
 let heavy,plan,show,section=-1;
 const rate=22050;
+const output=setupDemoRecorder(()=>ctx??=new AudioContext(),'Transcribe');
 const rolls=createRolls(document.getElementById('piano-roll'),document.getElementById('band-roll'));
 for(let i=1;i<=9;i++) el('capo').add(new Option(i,i));
 const stamp=t=>Math.floor(t/60)+':'+String(Math.floor(t%60)).padStart(2,'0');
@@ -398,7 +400,7 @@ async function play(){
     for(const buffer of buffers){
       const src=ctx.createBufferSource(),gain=ctx.createGain();
       src.buffer=buffer;gain.gain.value=buffers.length===2?.55:1;
-      src.connect(gain).connect(ctx.destination);src.start(at,offset);playing.push(src);
+      src.connect(gain).connect(output(ctx));src.start(at,offset);playing.push(src);
     }
     const film=el('film');
     if(!film.hidden && film.src){film.currentTime=offset;film.play().catch(()=>{})}

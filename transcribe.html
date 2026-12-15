@@ -47,7 +47,8 @@ nav a{font:14px system-ui;letter-spacing:0}
 #band-pane[hidden],.view [hidden],.view figcaption i[hidden]{display:none}
 </style></head>
 <body><main>
-<header><a href="/">formant<span>.</span></a><nav><a href="/session.html">Session Band ↗</a></nav></header>
+<header><a href="/">formant<span>.</span></a><button id="record-demo" aria-pressed="false" aria-describedby="record-hint">Record demo</button><nav><a href="/session.html">Session Band ↗</a></nav></header>
+<div class="demo-info"><span id="record-hint" role="status">Choose this tab, then press Play to record the visible page and selected mix. No microphone.</span> <a id="demo-download" hidden></a></div>
 <h1>Transcribe<span>.</span></h1>
 <p>Turn a piano performance into guitar tab. Start with a clear solo recording.</p>
 <section id="drop">

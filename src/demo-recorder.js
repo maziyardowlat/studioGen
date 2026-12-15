@@ -1,5 +1,5 @@
 // A persistent audio bus lets a recording span pauses, seeks and new takes.
-export function setupDemoRecorder(getContext) {
+export function setupDemoRecorder(getContext,page='Session Band') {
   const button=document.getElementById('record-demo');
   const hint=document.getElementById('record-hint');
   const download=document.getElementById('demo-download');
@@ -26,11 +26,12 @@ export function setupDemoRecorder(getContext) {
   button.onclick=async()=>{
     if(recorder)return stop();
     button.disabled=true;
-    let screen,audio,ctx;
+    let screen,audio,ctx,keepAlive;
     const chunks=[];
     let failed=false;
     function finish(message){
       clearInterval(timer);
+      if(keepAlive){keepAlive.stop();keepAlive.disconnect();}
       if(audio)bus.disconnect(audio);
       for(const track of [...(screen?.getTracks()??[]),...(audio?.stream.getTracks()??[])])track.stop();
       recorder=null;
@@ -52,11 +53,19 @@ export function setupDemoRecorder(getContext) {
       const video=screen.getVideoTracks()[0];
       if(!video || video.readyState==='ended')return finish('Sharing ended before recording started.');
       if(video.getSettings().displaySurface && video.getSettings().displaySurface!=='browser')
-        return finish('Choose the Session Band tab to record the page.');
+        return finish('Choose the '+page+' tab to record the page.');
       audio=ctx.createMediaStreamDestination();
       output(ctx).connect(audio);
+      // Web Audio can suspend an idle graph while the captured tab keeps
+      // advancing. Keep the recording branch active even before first play.
+      keepAlive=ctx.createConstantSource();
+      keepAlive.offset.value=0.000001;
+      keepAlive.connect(audio);
+      keepAlive.start();
       const stream=new MediaStream([video,...audio.stream.getAudioTracks()]);
-      const mimeType=['video/webm;codecs=vp8,opus','video/webm','video/mp4']
+      const formats=['video/webm;codecs=vp8,opus','video/webm','video/mp4'];
+      if(page==='Transcribe')formats.unshift('video/mp4;codecs=avc1.42E028,mp4a.40.2');
+      const mimeType=formats
         .find(type=>MediaRecorder.isTypeSupported(type));
       recorder=new MediaRecorder(stream,{...(mimeType?{mimeType}:{}),videoBitsPerSecond:6000000});
       recorder.ondataavailable=e=>{if(e.data.size)chunks.push(e.data)};
@@ -85,7 +94,7 @@ export function setupDemoRecorder(getContext) {
       timer=setInterval(tickDemo,500);
       button.disabled=false;
       button.ariaPressed='true';
-      hint.textContent='Recording the shared tab and session mix. Stay on this page until you stop.';
+      hint.textContent='Recording the shared tab and selected mix. Keep the performance visible until you stop.';
     } catch(error){
       finish(error.name==='NotAllowedError'?'Sharing cancelled or blocked. Choose this tab to record.':'Couldn’t start recording. Try Chrome on localhost or HTTPS.');
     }
