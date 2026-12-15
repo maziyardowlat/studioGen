@@ -37,6 +37,12 @@ nav a{font:14px system-ui;letter-spacing:0}
 #producer .row{justify-content:flex-start}
 #take-name{font:20px Georgia;color:#f6f5ed;display:block}
 #take-notes{margin:4px 0 0}
+#sound-row{align-items:end;margin-bottom:10px}
+#sound-row small{color:#9aa293;padding-bottom:10px}
+.ideas{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:6px 0 10px}
+.ideas small{color:#9aa293;margin-right:2px}
+.ideas button{font-size:12px;padding:5px 11px;border-radius:999px;margin:0;width:auto}
+.ideas button[aria-pressed=true]{background:#3d4a2c;border-color:#8fae5a;color:#eef5e4}
 @media(max-width:620px){#plan .part{grid-template-columns:1fr 1fr}}
 #views{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:12px;margin:12px 0 16px}
 .view{margin:0;background:#121613;border:1px solid #2a3129;border-radius:12px;padding:10px 12px 12px;min-width:0}
@@ -66,7 +72,7 @@ nav a{font:14px system-ui;letter-spacing:0}
 </section>
 <section id="editor" hidden>
 <div class="row">
-<label>Arrangement<select id="style"><option value="Heavy" selected>High gain · AI rig</option><option value="Smooth">Smooth electric</option><option>Fingerstyle</option><option>Faithful</option><option>Melody</option><option>Rhythm</option></select></label>
+<label>Arrangement<select id="style"><option value="Heavy" selected>Band cover · AI rig</option><option value="Smooth">Smooth electric</option><option>Fingerstyle</option><option>Faithful</option><option>Melody</option><option>Rhythm</option></select></label>
 <label>Reach<select id="reach"><option>Standard</option><option>Easy</option></select></label>
 <label>Capo<select id="capo"><option value="0">None</option></select></label>
 <label>Listen to<select id="mix"><option>Guitar</option><option>Original</option><option>Both</option></select></label>
@@ -86,9 +92,17 @@ nav a{font:14px system-ui;letter-spacing:0}
 <p id="info"></p><p><span id="suggestion"></span> <output id="tone"></output></p>
 <div class="row"><button id="tab">Tab ↓</button><button id="midi">MIDI ↓</button><button id="wav">Guitar WAV ↓</button></div>
 <div id="rig" hidden>
+<div class="row" id="sound-row"><label>Sound<select id="sound-pick"><option value="metal">High-gain metal</option><option value="chorus">Chorused clean · 80s ballad</option><option value="fuzz">Fuzz wall · 90s alt rock</option><option value="chill">Chill chorus · dreamy clean</option><option value="custom" hidden>From the AI producer</option></select></label><small>Sets the amp, pedals and parts. Fine-tune anything below.</small></div>
 <div id="producer">
 <h3>AI producer</h3>
-<label>Describe the cover<textarea id="ask" maxlength="400" placeholder="Epic metal cover. Tight Drop D chugs, a clean singing lead, and the heaviest drums for the last section."></textarea></label>
+<label>Describe the cover<textarea id="ask" maxlength="400" placeholder="Name a sound and it is matched: a chorus-drenched ballad like Purple Rain, a wall of fuzz like the Smashing Pumpkins, or an epic Drop D metal cover."></textarea></label>
+<div class="ideas" role="group" aria-label="Default prompts"><small>Default prompts</small>
+<button type="button" aria-pressed="false" data-sound="metal" data-prompt="Epic Drop D metal cover: tight palm-muted chugs building to gallops and tremolo picking, the heaviest drums in the last section, a singing lead over it all.">Metal</button>
+<button type="button" aria-pressed="false" data-sound="chill" data-prompt="Chill, dreamy cover: a clean guitar with a slow, wide chorus, gentle arpeggios all the way through, soft drums, lots of reverb and a calm, singing lead.">Chill chorus</button>
+<button type="button" aria-pressed="false" data-sound="chorus" data-prompt="1980s power ballad in the style of Purple Rain by Prince: clean chorused arpeggios opening into big strummed chords, a huge reverb and a singing lead.">80s ballad</button>
+<button type="button" aria-pressed="false" data-sound="fuzz" data-prompt="1990s alt-rock wall of fuzz in the style of the Smashing Pumpkins: sustained fuzz chords building to tremolo picking, with big backbeat drums.">Fuzz wall</button>
+<button type="button" aria-pressed="false" data-sound="fuzz" data-prompt="Shoegaze: fuzz and a slow chorus drowned in reverb and delay, sustained chords washing under a lead that floats on top.">Shoegaze</button>
+</div>
 <label id="invite-row" hidden>Invite code · US$0.01 allowance per request<input id="invite" type="password" autocomplete="off"></label>
 <div class="row"><button id="produce" class="primary" style="width:auto;margin:0">Produce with AI · paid request</button><small id="ai-state">Checking the producer…</small></div>
 <p>Sends the title, tempo, key and each section's chords and melody range to OpenAI. No audio leaves this device. The rig below plays without AI too.</p>
@@ -103,6 +117,13 @@ nav a{font:14px system-ui;letter-spacing:0}
 <label>Presence · <output data-for="presence"></output><input type="range" id="presence" min="0" max="10" step="1"></label>
 <label class="follow"><input type="checkbox" id="boost">Boost</label>
 <label class="follow"><input type="checkbox" id="tight">Tight lows</label>
+<label class="follow"><input type="checkbox" id="cleanChannel">Clean channel</label>
+</div>
+<h3>Pedals</h3>
+<div class="knobs">
+<label>Fuzz · <output data-for="fuzz"></output><input type="range" id="fuzz" min="0" max="10" step="1"></label>
+<label>Chorus · <output data-for="chorusRig"></output><input type="range" id="chorusRig" min="0" max="10" step="1"></label>
+<label>Speed · <output data-for="speed"></output><input type="range" id="speed" min="0" max="10" step="1"></label>
 </div>
 <h3>Lead feel and mix</h3>
 <div class="knobs">

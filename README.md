@@ -240,20 +240,36 @@ Optional title matching works only on the local development server. Configure AC
 Use a project with cover recognition for piano covers. Only the explicit lookup button
 sends a WAV excerpt of up to ten seconds to ACRCloud and may use a paid request.
 
-#### High gain · AI rig
+#### Band cover · AI rig
 
-High gain is the default Transcribe arrangement: the piano becomes a metal-style cover with
+Band cover is the default Transcribe arrangement: the piano becomes a band cover with
 double-tracked rhythm guitars, a lead, a bass and drums. src/heavy.js splits the transcription
 into the melody and the left hand (dropping the octave ghosts Basic Pitch adds over held notes),
 estimates major and minor chords with a smoothed path, and cuts the piece into sections where
-the texture changes. Each section gets a rhythm part (sustain, chug, drive, gallop, tremolo), a
-lead part (the melody, one note at a time, or rest) and a drum pattern. The rhythm guitar and the
+the texture changes. Each section gets a rhythm part (sustain, chug, drive, gallop, tremolo,
+strum, arpeggio), a lead part (the melody, one note at a time, or rest) and a drum pattern.
+The lead plays only the main tune: it leaves out re-struck notes, quiet inner voices, a lone
+flick too short to hold and well off the half beat (a grace note on the way to a main note),
+and the rolled chord at the end. The tune's beats are chosen as one best path through its notes
+rather than one at a time, so a stray note cannot lead them off, and the rules leave room for
+the small level differences between two decodes of the same recording: the same video gives
+the same lead. The rhythm guitar and the
 drums pick where the pianist's left hand plays, so they follow rubato. The lead slides, hammers,
 bends and adds vibrato on held notes.
 
-src/amp.js renders it on the device: plucked strings with a moving pitch, a three-stage preamp
-run at four times the sample rate, a tone stack, a sagging power amp and a 4×12 cabinet, then
-ping-pong delay and reverb on the lead. Rendering runs in src/rig-worker.js when the browser
+**Sound** picks a starting point, each a rig, a lead feel, a mix and its own way of building
+the parts: **High-gain metal** (palm-muted chugs building to tremolo), **Chorused clean · 80s
+ballad** (clean channel, chorus, big reverb, arpeggios opening into strummed chords) and
+**Fuzz wall · 90s alt rock** (a Big Muff style fuzz, sustained and strummed power chords
+building to tremolo) and **Chill chorus · dreamy clean** (a slow, wide chorus, arpeggios all the
+way through, soft drums that never pass intensity 3, lots of reverb). Strum and arpeggio play full major and minor barre chords on a clean or
+lightly driven rig, and power chords through fuzz or gain 5 and up, as a guitarist would.
+
+src/amp.js renders it on the device: plucked strings with a moving pitch, an optional fuzz
+pedal, then either a three-stage preamp run at four times the sample rate, a tone stack, a
+sagging power amp and a 4×12 cabinet, or the clean channel (a big clean amp with a compressor
+and an open 2×12). A stereo chorus follows the amp, its sweep half a turn apart on the left and
+right rhythm guitars, then ping-pong delay and reverb on the lead. Rendering runs in src/rig-worker.js when the browser
 allows a module worker. The drums use the Tone.js acoustic kit when it downloads, synthesized
 drums otherwise. Every knob, the tuning (Drop D or E standard) and each section's parts can be
 changed by hand. Tab shows the lead or the rhythm guitar in the chosen tuning.
@@ -268,8 +284,13 @@ and the lights pulse with the drums and build with each section.
 
 **Produce with AI** sends one paid request to /api/producer (server/producer.js, the same model
 as the Session Band arranger). It carries the title, tempo, key and, per section, the chords,
-melody range and left-hand activity: no audio and no notes. The model returns the amp, lead
-feel, levels, tuning and a part for every section through a strict JSON schema. The server
+melody range and left-hand activity: no audio and no notes. The model returns the amp and
+pedals, lead feel, levels, tuning and a part for every section through a strict JSON schema.
+Name a sound in the request and it is matched with these controls: "make it sound like Purple
+Rain" comes back as the clean channel with chorus and a big reverb over arpeggios, "a Smashing
+Pumpkins wall of fuzz" as fuzz and strummed power chords. The **Default prompts** under the box
+(Metal, Chill chorus, 80s ballad, Fuzz wall, Shoegaze) write a full request into it and switch to
+the nearest starting sound so it plays at once; producing it with AI is still its own paid click. The Mustang line under the tab suggests the same sound on a Fender Mustang. The server
 needs OPENAI_API_KEY; a hosted copy also needs an invite code and charges US$0.01 of its
 allowance, refunded if OpenAI declines.
 

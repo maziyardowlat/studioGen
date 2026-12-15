@@ -4,7 +4,7 @@ import {timing,harmony,wav,estimateKey} from './session-engine.js';
 import {BandPlayer} from './band-audio.js';
 import {extractAAC} from './movie.js';
 import {spectral,neural,arrange,modes,midi,suggestCapo,rhythm,tuning} from './transcription.js';
-import {analyze,autoPlan,normalizePlan,perform,describe,tabNotes,rhythmTab,TUNINGS,RIG,FEEL,LEVELS,RHYTHMS,LEADS,DRUMS} from './heavy.js';
+import {analyze,autoPlan,normalizePlan,perform,describe,tabNotes,rhythmTab,TUNINGS,SOUNDS,RHYTHMS,LEADS,DRUMS} from './heavy.js';
 import {renderRig,RATE} from './amp.js';
 import {setupDemoRecorder} from './demo-recorder.js';
 import {createRolls} from './visual.js';
@@ -87,10 +87,7 @@ async function load(file){
     rhythmNotes=rhythm(notes,parseProgression(chords).chords,bpm,analysis.start);
     heavy=analyze(notes,original.duration);
     rolls.piano(heavy.melody,heavy.accompaniment,heavy.sections);
-    plan=autoPlan(heavy);
-    setRig(RIG,FEEL,LEVELS,heavy.tuning);
-    el('take-name').textContent=el('take-notes').textContent='';
-    drawPlan();
+    startSound(chosenSound());
     const capo=suggestCapo(notes);
     el('suggestion').textContent=(capo?'Try capo '+capo:'Try no capo')+' for open strings.';
     el('seek').max=original.duration;el('strip').scrollLeft=0;el('seek').value=0;
@@ -115,11 +112,11 @@ function rebuild(){
   const style=el('style').value,loud=style==='Heavy';
   el('rig').hidden=!loud;el('clean').hidden=loud;
   if(loud){
-    show=perform(heavy,plan,{feel:readFeel(),tuning:el('tuning').value});
-    rolls.band(show,heavy.sections.map((s,i)=>({start:s.start,intensity:plan[i]?.intensity??3})));
     const rig=readRig();
-    el('sound').textContent='High-gain rig · renders on this device when you press play.';
-    el('tone').textContent='Mustang starting point · Metal 2000, gain '+rig.gain+', treble '+rig.treble+', middle '+rig.mid+', bass '+rig.bass+(rig.boost?', Overdrive pedal in front, level up, gain low':'')+(el('tuning').value==='Drop D'?' · tune the low E down to D':'');
+    show=perform(heavy,plan,{feel:readFeel(),tuning:el('tuning').value,rig});
+    rolls.band(show,heavy.sections.map((s,i)=>({start:s.start,intensity:plan[i]?.intensity??3})));
+    el('sound').textContent=rigName(rig)+' rig · renders on this device when you press play.';
+    el('tone').textContent=mustang(rig,el('tuning').value);
     const part=el('part').value;
     groups=(part==='Rhythm' && el('reach').value!=='Easy' && rhythmTab(show,el('tuning').value,+el('capo').value))
       || arrange(tabNotes(show,part),'Faithful',+el('capo').value,el('reach').value==='Easy',strings());
@@ -240,19 +237,35 @@ async function renderHeavy(version){
   if(version!==revision)return;
   guitar=ctx.createBuffer(2,channels[0].length,RATE);
   channels.forEach((ch,i)=>guitar.copyToChannel(ch,i));
-  el('sound').textContent='High-gain rig · '+el('tuning').value+' · rhythm double-tracked left and right, lead in the middle'+(show.drums.length && +el('drumLevel').value?Object.keys(drums).length?' · acoustic kit':' · synthesized kit (samples unavailable)':'');
+  el('sound').textContent=rigName(job.options.rig)+' rig · '+el('tuning').value+' · rhythm double-tracked left and right, lead in the middle'+(show.drums.length && +el('drumLevel').value?Object.keys(drums).length?' · acoustic kit':' · synthesized kit (samples unavailable)':'');
   return guitar;
 }
 const KNOBS=['gain','bass','mid','treble','presence'],FEELS=['vibrato','slides','bends','delay','reverb'];
-const readRig=()=>({...Object.fromEntries(KNOBS.map(k=>[k,+el(k).value])),boost:el('boost').checked,tight:el('tight').checked});
+// The pedals' controls, by the rig field each one sets.
+const PEDALS={fuzz:'fuzz',chorus:'chorusRig',speed:'speed'};
+const readRig=()=>({...Object.fromEntries(KNOBS.map(k=>[k,+el(k).value])),boost:el('boost').checked,tight:el('tight').checked,
+  clean:el('cleanChannel').checked,...Object.fromEntries(Object.entries(PEDALS).map(([k,id])=>[k,+el(id).value]))});
+// What the rig is, in a few words, from the settings rather than the preset it started from.
+const rigName=rig=>(rig.clean?rig.chorus?'Chorused clean':'Clean':rig.fuzz?rig.chorus?'Fuzz and chorus':'Fuzz':rig.gain>=6?'High-gain':'Crunch')+
+  (!rig.clean && rig.chorus && !rig.fuzz?' with chorus':'');
+// The same sound on the player's own Fender Mustang, as a place to start.
+function mustang(rig,tuning){
+  const head=rig.clean?"'65 Twin Reverb":rig.fuzz?"British '80s":rig.gain>=6?'Metal 2000':"British '70s";
+  const parts=[head+', gain '+rig.gain+', treble '+rig.treble+', middle '+rig.mid+', bass '+rig.bass];
+  if(rig.fuzz)parts.push('Fuzz stompbox (Big Fuzz on a GT or LT), gain '+rig.fuzz+', tone a little dark');
+  else if(rig.boost && !rig.clean)parts.push('Overdrive pedal in front, level up, gain low');
+  if(rig.chorus)parts.push('Sine Chorus, level '+rig.chorus+', rate '+rig.speed+', depth '+Math.min(10,rig.chorus+1));
+  return 'Mustang starting point · '+parts.join(' · ')+(tuning==='Drop D'?' · tune the low E down to D':'');
+}
 const readFeel=()=>Object.fromEntries(FEELS.map(k=>[k,+el(k).value]));
 const readLevels=()=>({rhythm:+el('rhythm').value,lead:+el('lead').value,bass:+el('bassLevel').value,drums:+el('drumLevel').value});
 function showKnobs(){for(const o of document.querySelectorAll('output[data-for]'))o.textContent=el(o.dataset.for).value}
 function setRig(rig,feel,levels,tuning){
   for(const k of KNOBS)el(k).value=rig[k];
-  el('boost').checked=rig.boost;el('tight').checked=rig.tight;
+  el('boost').checked=rig.boost;el('tight').checked=rig.tight;el('cleanChannel').checked=Boolean(rig.clean);
+  for(const [k,id] of Object.entries(PEDALS))el(id).value=rig[k]??SOUNDS.metal.rig[k];
   for(const k of FEELS)el(k).value=feel[k];
-  el('rhythm').value=levels.rhythm;el('lead').value=levels.lead;el('bassLevel').value=levels.bass;el('drumLevel').value=levels.drums??LEVELS.drums;
+  el('rhythm').value=levels.rhythm;el('lead').value=levels.lead;el('bassLevel').value=levels.bass;el('drumLevel').value=levels.drums??SOUNDS.metal.levels.drums;
   el('tuning').value=tuning;
   showKnobs();
 }
@@ -285,7 +298,34 @@ function drawPlan(){
     box.append(row);
   });
 }
-for(const id of [...KNOBS,'boost','tight','delay','reverb','rhythm','lead','bassLevel','drumLevel']){
+// A starting sound sets the rig, the lead feel, the mix and every section's parts.
+// After an AI take, the sound it started from is the one to reset to.
+let lastSound='metal';
+const chosenSound=()=>SOUNDS[el('sound-pick').value]?el('sound-pick').value:lastSound;
+function startSound(name){
+  const {rig,feel,levels}=SOUNDS[name];
+  el('sound-pick').value=lastSound=name;
+  plan=autoPlan(heavy,name);
+  setRig(rig,feel,levels,heavy.tuning);
+  el('take-name').textContent=el('take-notes').textContent='';
+  drawPlan();
+}
+el('sound-pick').onchange=()=>{if(heavy && SOUNDS[el('sound-pick').value]){startSound(el('sound-pick').value);replan()}};
+// Default prompts: each writes a full request into the box and switches to the nearest starting
+// sound, so it can be heard at once. Producing it with AI stays its own, paid click.
+const prompts=[...document.querySelectorAll('.ideas button')];
+const markPrompt=()=>{for(const b of prompts)b.setAttribute('aria-pressed',String(el('ask').value.trim()===b.dataset.prompt))};
+for(const button of prompts)button.onclick=()=>{
+  el('ask').value=button.dataset.prompt;
+  markPrompt();
+  if(heavy){startSound(button.dataset.sound);replan()}
+  else el('sound-pick').value=lastSound=button.dataset.sound;
+};
+el('ask').addEventListener('input',markPrompt);
+// Gain, the channel and the fuzz decide whether the rhythm plays full chords or power chords,
+// so they arrange the parts again; the other knobs only change the sound.
+for(const id of ['gain','cleanChannel','fuzz']){el(id).oninput=showKnobs;el(id).onchange=()=>{showKnobs();replan()}}
+for(const id of ['bass','mid','treble','presence','boost','tight','chorusRig','speed','delay','reverb','rhythm','lead','bassLevel','drumLevel']){
   const control=el(id);
   control.oninput=showKnobs;
   control.onchange=()=>{
@@ -297,12 +337,7 @@ for(const id of [...KNOBS,'boost','tight','delay','reverb','rhythm','lead','bass
 }
 for(const id of ['vibrato','slides','bends']){el(id).oninput=showKnobs;el(id).onchange=replan}
 for(const id of ['tuning','part'])el(id).onchange=replan;
-el('auto').onclick=()=>{
-  plan=autoPlan(heavy);
-  setRig(RIG,FEEL,LEVELS,heavy.tuning);
-  el('take-name').textContent=el('take-notes').textContent='';
-  drawPlan();replan();
-};
+el('auto').onclick=()=>{startSound(chosenSound());replan()};
 // The AI producer: one paid request returns an amp setting and a part for every section.
 let producer;
 async function checkProducer(){
@@ -336,8 +371,9 @@ el('produce').onclick=async()=>{
     const result=await response.json().catch(()=>({}));
     if(!response.ok)throw Error(result.error||'The producer could not finish.');
     if(piece!==heavy)return;
-    plan=normalizePlan(result.sections,autoPlan(heavy));
+    plan=normalizePlan(result.sections,autoPlan(heavy,chosenSound()));
     setRig(result.rig,result.feel,result.levels,result.tuning);
+    el('sound-pick').value='custom';
     el('take-name').textContent=result.name;
     el('take-notes').textContent=result.notes;
     el('style').value='Heavy';

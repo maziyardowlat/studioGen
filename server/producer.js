@@ -1,9 +1,10 @@
 import { parseInvites, findInvite, usageStore, usageKey } from './artwork-api.js';
 import { arrangerModel } from './arrange.js';
-// The AI producer for Transcribe's high-gain mode. It reads a summary of the piano piece (tempo,
-// key, chords and melody range per section — never audio or notes) and a request in words, and
-// answers with an amp setting and a part for each section. The browser renders the sound.
-const RHYTHMS=['rest','sustain','chug','drive','gallop','tremolo'];
+// The AI producer for Transcribe's band cover. It reads a summary of the piano piece (tempo,
+// key, chords and melody range per section — never audio or notes) and a request in words, such
+// as a sound to aim for ("like Purple Rain"), and answers with an amp and pedal setting and a
+// part for each section. The browser renders the sound.
+const RHYTHMS=['rest','sustain','chug','drive','gallop','tremolo','strum','arpeggio'];
 const LEADS=['rest','melody'];
 const DRUMS=['off','halftime','backbeat','double','blast'];
 const knob={type:'integer',minimum:0,maximum:10};
@@ -13,8 +14,9 @@ export function producerSchema(count){
     name:{type:'string',pattern:'^.{1,80}$'},
     notes:{type:'string',pattern:'^.{1,600}$'},
     tuning:{type:'string',enum:['Drop D','E standard']},
-    rig:{type:'object',additionalProperties:false,required:['gain','bass','mid','treble','presence','boost','tight'],properties:{
-      gain:knob,bass:knob,mid:knob,treble:knob,presence:knob,boost:{type:'boolean'},tight:{type:'boolean'}}},
+    rig:{type:'object',additionalProperties:false,required:['gain','bass','mid','treble','presence','boost','tight','clean','fuzz','chorus','speed'],properties:{
+      gain:knob,bass:knob,mid:knob,treble:knob,presence:knob,boost:{type:'boolean'},tight:{type:'boolean'},
+      clean:{type:'boolean'},fuzz:knob,chorus:knob,speed:knob}},
     feel:knobs(['vibrato','slides','bends','delay','reverb']),
     levels:knobs(['rhythm','lead','bass','drums']),
     sections:{type:'array',minItems:count,maxItems:count,items:{type:'object',additionalProperties:false,required:['rhythm','lead','drums','intensity'],properties:{
@@ -25,8 +27,8 @@ const isKnob=v=>Number.isInteger(v) && v>=0 && v<=10;
 export function validPlan(plan,count){
   return typeof plan?.name==='string' && plan.name.length>0 && plan.name.length<=80 &&
     typeof plan.notes==='string' && plan.notes.length<=600 && ['Drop D','E standard'].includes(plan.tuning) &&
-    ['gain','bass','mid','treble','presence'].every(k=>isKnob(plan.rig?.[k])) &&
-    typeof plan.rig.boost==='boolean' && typeof plan.rig.tight==='boolean' &&
+    ['gain','bass','mid','treble','presence','fuzz','chorus','speed'].every(k=>isKnob(plan.rig?.[k])) &&
+    ['boost','tight','clean'].every(k=>typeof plan.rig[k]==='boolean') &&
     ['vibrato','slides','bends','delay','reverb'].every(k=>isKnob(plan.feel?.[k])) &&
     ['rhythm','lead','bass','drums'].every(k=>isKnob(plan.levels?.[k])) &&
     Array.isArray(plan.sections) && plan.sections.length===count &&
@@ -49,18 +51,25 @@ function summary(input){
   }
   return {request:prompt.trim()||'Epic high-gain metal cover',title,key,bpm,duration,tuning,sections:clean};
 }
-const instructions=`You produce high-gain electric guitar covers of solo piano pieces, like a YouTube metal cover of a game or film theme. You are given the piece as sections with their chords, melody range and how busy the pianist's left hand is, plus the listener's request. Choose the rig and a part for every section, in order, one entry per section.
+const instructions=`You produce full-band electric guitar covers of solo piano pieces, like a YouTube cover of a game or film theme: anything from a high-gain metal cover to a chorus-drenched 1980s ballad or a 1990s wall of fuzz. You are given the piece as sections with their chords, melody range and how busy the pianist's left hand is, plus the listener's request. Choose the rig and a part for every section, in order, one entry per section.
 
-Rhythm guitar (double-tracked, power chords on the chord roots, picking where the left hand plays):
-rest = silent; sustain = big ringing chords on each chord change; chug = palm-muted chugs following the left hand, open accents on chord changes; drive = chugs doubled to sixteenths; gallop = eighth plus two sixteenths, Iron Maiden style; tremolo = fast open tremolo picking, the most epic and intense.
+Rhythm guitar (double-tracked left and right, picking where the left hand plays):
+rest = silent; sustain = big ringing chords on each chord change; chug = palm-muted chugs following the left hand, open accents on chord changes; drive = chugs doubled to sixteenths; gallop = eighth plus two sixteenths, Iron Maiden style; tremolo = fast open tremolo picking, the most epic and intense; strum = open strummed eighths, down on the beat and up between; arpeggio = one string at a time up and down the chord, each note left to ring, the classic clean ballad part.
+Strum and arpeggio play full major and minor barre chords on a clean or lightly driven rig. Through fuzz or gain 5 and up they turn into power chords by themselves, so strum is also the open, driving power-chord part of an alternative rock wall of fuzz. The other rhythms always play power chords.
 Lead guitar (plays the piano melody, one note at a time): rest; melody = single lead. Build intensity with the rhythm guitar and drums, not by doubling the lead.
-Drums (they lock to the same beat as the rhythm guitar, which follows the pianist's left hand): off; halftime = heavy and spacious, the safe choice; backbeat = twice as busy, for driving sections; double = double-kick under a half-time snare; blast = blast beat, only for the most extreme moments or when asked.
+Drums (they lock to the same beat as the rhythm guitar, which follows the pianist's left hand): off; halftime = heavy and spacious, the safe choice, also the slow ballad groove; backbeat = twice as busy, for driving rock sections; double = double-kick under a half-time snare; blast = blast beat, only for the most extreme moments or when asked.
 Intensity 1 to 5 is how hard that section is played.
 
 A section with almost no leftHandAttacks is the piano melody on its own: give it rhythm rest and drums off so the lead carries the melody alone (its chords are only guessed from the melody), unless the request asks otherwise.
 Build dynamics like a real arrangement: a quieter or sparser opening, growth through the middle, the biggest section near the end. Leave the lead on wherever the piano has melody notes unless asked otherwise. Never make every section identical. Honor explicit requests (for example clean-ish, no rhythm guitar, djent, doom, power metal).
-Rig knobs are 0 to 10 like a real amp head. Typical modern metal: gain 7 to 9, bass 5 to 7, mid 3 to 6, treble 5 to 7, presence 5 to 7, boost and tight on. Lower gain (3 to 5) suits classic or blues rock. Use Drop D when the music sits in D or wants a lower, heavier rhythm, otherwise E standard. Feel: vibrato, slides, bends, delay and reverb on the lead. Slides and bends glide between melody notes in ways the pianist never played, which makes the tune sound wobbly: keep both at 0 to 2 so the melody is played as written, and raise them only when the request asks for a bluesy, expressive or shred lead. Vibrato 2 to 4 sounds natural; above 6 only when asked for wide vibrato. Levels balance the rhythm guitars, lead, bass and drums.
-Name the cover in a few words and write two or three short sentences of producer notes for the player: the tone and the arc of the arrangement.`;
+
+The rig is an amp head with pedals; every knob runs 0 to 10.
+Amp: gain, bass, mid, treble, presence, plus boost (a tight overdrive in front) and tight (cuts the low end before the preamp). clean = true switches to the clean channel, a big clean amp with a compressor, where gain only adds warmth: 2 to 4 sparkling, 6 to 8 edge of breakup. clean = false is the drive channel: gain 7 to 9 for modern metal (bass 5 to 7, mid 3 to 6, treble 5 to 7, presence 5 to 7, boost and tight on), 3 to 5 for classic or blues rock.
+Fuzz: a Big Muff style fuzz pedal in front of the amp. 0 is off; 5 to 7 thick and creamy; 8 to 10 a saturated, endlessly sustaining wall. With fuzz, use the drive channel at gain 3 to 6 with boost and tight off, and scoop the mid a little (3 to 5).
+Chorus: a stereo chorus after the amp. 0 is off; 3 to 5 subtle width; 6 to 9 the lush, shimmering 1980s sound. Speed is its rate: 2 to 4 slow and lush, 5 to 7 shimmering, 8 to 10 a fast warble.
+When the request names a song, an artist, a record or an era, match that guitar sound with these controls and the parts, from what you know of how the record was made. For example: a Purple Rain style power ballad is the clean channel at gain 3 to 4, chorus 6 to 8 at speed 2 to 4, reverb 7 to 9, delay 4 to 6, arpeggio verses opening into strum, halftime drums, a lead with vibrato 4 to 5. A Smashing Pumpkins style wall of fuzz is fuzz 7 to 9 on the drive channel at gain 4 to 6, chorus 0, sustain and strum building to tremolo, backbeat drums, rhythm level high. Classic shoegaze is fuzz with chorus and a lot of reverb. A chill, dreamy or lo-fi cover is the clean channel at gain 2 to 3, chorus 7 to 9 at speed 1 to 3, reverb 8 to 10, delay 5 to 7, arpeggios all the way through, halftime drums at intensity 1 to 3 and a low drum level. Modern metal leaves fuzz and chorus at 0.
+Use Drop D when the music sits in D or wants a lower, heavier rhythm, otherwise E standard. Feel: vibrato, slides, bends, delay and reverb on the lead (reverb also fills the room around a clean rhythm). Slides and bends glide between melody notes in ways the pianist never played, which makes the tune sound wobbly: keep both at 0 to 2 so the melody is played as written, and raise them only when the request asks for a bluesy, expressive or shred lead. Vibrato 2 to 4 sounds natural; above 6 only when asked for wide vibrato. Levels balance the rhythm guitars, lead, bass and drums.
+Name the cover in a few words and write two or three short sentences of producer notes for the player: the tone (including how to set it up on their own amp and pedals) and the arc of the arrangement.`;
 let producing=false;
 export async function produce(request,env,send=fetch){
   const reply=(error,status)=>Response.json({error},{status});

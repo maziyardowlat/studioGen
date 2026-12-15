@@ -89,9 +89,11 @@ export function rhythmTrack(events,length,rate,take=0){
   const nudge=random(take*977+13),detune=take?.035:-.03;
   for(const [index,e] of events.entries()){
     const jitter=take?nudge()*.004:nudge()*.0015;
+    // A full chord is strummed across the strings, slower than a power chord is picked.
+    const spread=e.mute>.5?.002:e.voicing?.009:.004;
     e.pitches.forEach((p,s)=>{
       const order=e.up?e.pitches.length-1-s:s;
-      const time=Math.max(0,e.time+jitter+order*(e.mute>.5?.002:.004));
+      const time=Math.max(0,e.time+jitter+order*spread);
       // A palm-muted chug is choked by the next pick stroke, a few milliseconds before it lands,
       // so each attack starts from near silence. Open chords ring into the next stroke.
       const choke=e.mute>.5 || e.duration<.6;
@@ -260,8 +262,111 @@ export function gate(out,di,rate,{threshold=-36,release=.022}={}){
   return out;
 }
 
-// The amp. Gain and tone controls run 0 to 10 like the knobs on a real head.
+// The input stage of a pedal or preamp, run at four times the sample rate so the harmonics a
+// clipper makes do not fold back down as noise. `stage` maps one oversampled value to the next.
+function oversampled(x,stage){
+  const F=4,q=[.5098,.6013,.9,2.5629],rate=1;
+  const up=q.map(v=>new Biquad(coeffs('lowpass',.45*rate,F*rate,v)));
+  const down=q.map(v=>new Biquad(coeffs('lowpass',.45*rate,F*rate,v)));
+  const out=new Float32Array(x.length);
+  for(let i=0;i<x.length;i++){
+    let kept=0;
+    for(let j=0;j<F;j++){
+      let v=j?0:x[i]*F;
+      for(const f of up)v=f.run(v);
+      v=stage(v);
+      for(const f of down)v=f.run(v);
+      if(!j)kept=v;
+    }
+    out[i]=kept;
+  }
+  return out;
+}
+
+// A fuzz pedal in the Big Muff mould: two clipping stages, each followed by a capacitor that
+// rounds off the fizz, then the pedal's tone control, a low-pass and a high-pass blended so the
+// middle drops out. It holds a decaying string at full level for seconds, which is the sustain
+// a wall of fuzz is built on. Amount runs 0 (off) to 10.
+export function fuzz(input,rate,amount){
+  const a=clamp(amount,0,10)/10;
+  if(!a)return input;
+  const x=filter(Float32Array.from(input),coeffs('highpass',90,rate,.7));
+  const pre=10**((16+a*26)/20),lp1=onePole(5200,rate*4),lp2=onePole(3600,rate*4);
+  let s1=0,s2=0;
+  const clipped=oversampled(x,v=>{
+    // A diode pair clips a little softer than a hard limit, and slightly unevenly.
+    v=sat(v*pre+.04)-sat(.04);
+    s1+=lp1*(v-s1);
+    v=sat(s1*6-.03)+sat(.03);
+    s2+=lp2*(v-s2);
+    return s2;
+  });
+  const low=filter(Float32Array.from(clipped),coeffs('lowpass',520,rate,.7));
+  const high=filter(clipped,coeffs('highpass',1300,rate,.7));
+  for(let i=0;i<high.length;i++)high[i]=.55*(.62*low[i]+.38*high[i]);
+  return high;
+}
+
+// The clean channel: a big clean amp with an open-backed 2×12, lots of headroom and a bright,
+// glassy top. The gain knob sets how hard it is pushed, from sparkling (0 to 3) to a warm edge
+// of breakup (7 to 10).
+function cleanAmp(input,rate,rig){
+  const g=clamp(rig.gain,0,10)/10,drive=.25+g*1.6;
+  const x=filter(Float32Array.from(input),coeffs('highpass',rig.tight?90:55,rate,.7));
+  const out=oversampled(x,v=>sat(v*drive)/drive);
+  filter(out,coeffs('lowshelf',120,rate,.7,(rig.bass-5)*1.5),coeffs('peak',480,rate,.7,(rig.mid-5)*1.5-2),
+    coeffs('highshelf',2400,rate,.7,(rig.treble-5)*1.4+1.5),coeffs('highshelf',5000,rate,.7,(rig.presence-5)*1.2));
+  filter(out,coeffs('highpass',75,rate,.8),coeffs('peak',140,rate,1,2),coeffs('peak',2600,rate,1.2,2.5),
+    coeffs('lowpass',7200,rate,.7),coeffs('peak',9500,rate,1,-5));
+  return compress(out,rate);
+}
+// The compressor a clean player keeps on: quick to catch the pick, slow to let go, three to
+// one above a fifth of the loudest moment. It then sets the level, so a clean part sits about
+// as loud in the mix as a distorted one, however hard the strings were played.
+function compress(out,rate,target=.78){
+  const attack=1-Math.exp(-1/(rate*.0004)),release=1-Math.exp(-1/(rate*.15)),envelope=new Float32Array(out.length);
+  let env=0,top=0;
+  for(let i=0;i<out.length;i++){
+    const a=Math.abs(out[i]);
+    env+=(a-env)*(a>env?attack:release);
+    envelope[i]=env;top=Math.max(top,env);
+  }
+  if(!top)return out;
+  const threshold=top*.2,makeup=target/(threshold*5**(1/3));
+  // What gets past the compressor's attack is rounded off by a soft limiter.
+  for(let i=0;i<out.length;i++){
+    const e=envelope[i];
+    out[i]=sat(out[i]*makeup*(e>threshold?threshold*(e/threshold)**(1/3)/e:1)/1.4)*1.4;
+  }
+  return out;
+}
+
+// A chorus after the amp: the signal mixed with a copy through a short delay swept by a slow
+// sine, which detunes it back and forth. `phase` is where the sweep starts; two copies half a
+// turn apart, one on each side, make the wide stereo shimmer of a 1980s ballad. Amount sets the
+// depth and the mix, speed the rate (about 0.3 Hz at 0, 3.3 Hz at 10).
+export function chorus(input,rate,{amount=0,speed=4,phase=0}={}){
+  const a=clamp(amount,0,10)/10;
+  if(!a)return input;
+  const hz=.3+clamp(speed,0,10)*.3,base=.0068*rate,sweep=(.0008+.0032*a)*rate;
+  const size=Math.ceil(base+sweep)+4,buffer=new Float32Array(size),out=new Float32Array(input.length);
+  const wet=.25+.4*a,dry=1-.35*a,step=2*Math.PI*hz/rate;
+  for(let n=0;n<input.length;n++){
+    buffer[n%size]=input[n];
+    const back=base+sweep*.5*(1+Math.sin(step*n+phase)),read=n-back;
+    const i=Math.floor(read),f=read-i;
+    const at=k=>k<0?0:buffer[((k%size)+size)%size];
+    const y=at(i)+f*(at(i+1)-at(i));
+    out[n]=dry*input[n]+wet*y;
+  }
+  return out;
+}
+
+// The amp. Gain and tone controls run 0 to 10 like the knobs on a real head. A fuzz pedal sits
+// in front when switched on; the clean channel is a different amp altogether.
 export function amp(input,rate,rig=RIG){
+  if(rig.fuzz)input=fuzz(input,rate,rig.fuzz);
+  if(rig.clean)return cleanAmp(input,rate,rig);
   const g=clamp(rig.gain,0,10),F=4,length=input.length;
   const x=Float32Array.from(input);
   // A tight boost in front: cut the lows that turn to mud and push the mids into the preamp.
@@ -366,13 +471,23 @@ export function renderRig(performance,seconds,{rig=RIG,feel=FEEL,levels=LEVELS,r
     for(let i=0;i<length;i++){L[i]+=data[i]*l;R[i]+=data[i]*r}
   };
   const rhythmLevel=levels.rhythm/10,leadLevel=levels.lead/10,bassLevel=levels.bass/10;
+  // A clean chord is left to ring out; fuzz is gated only once the string has nearly stopped,
+  // to keep its sustain; high gain is gated tight so palm mutes read as rhythm.
+  const shut=rig.clean?null:rig.fuzz?{threshold:-48,release:.06}:{threshold:-30,release:.012};
+  const pedals=(data,phase,share=1)=>chorus(data,rate,{amount:(rig.chorus??0)*share,speed:rig.speed??4,phase});
   if(performance.rhythm.length && rhythmLevel){
     const takes=[0,1].map(take=>rhythmTrack(performance.rhythm,length,rate,take));
-    const left=gate(amp(takes[0],rate,rig),takes[0],rate,{threshold:-30,release:.012});
-    const right=gate(amp(takes[1],rate,{...rig,mid:clamp(rig.mid+.6,0,10)}),takes[1],rate,{threshold:-30,release:.012});
+    const sides=[rig,{...rig,mid:clamp(rig.mid+.6,0,10)}].map((setting,k)=>{
+      const out=amp(takes[k],rate,setting);
+      // Each side's chorus sweeps half a turn from the other's, for a wide stereo chorus.
+      return pedals(shut?gate(out,takes[k],rate,shut):out,k*Math.PI);
+    });
+    const [left,right]=sides;
     add(left,.5*rhythmLevel,-.92);add(right,.5*rhythmLevel,.92);
-    const room=reverb(left.map((v,i)=>v+right[i]),rate,.7,.45);
-    add(room[0],.18*rhythmLevel,-1);add(room[1],.18*rhythmLevel,1);
+    // A clean ballad sits in a bigger room, which the reverb knob sets.
+    const roomy=rig.clean?.7+feel.reverb/10:1;
+    const room=reverb(left.map((v,i)=>v+right[i]),rate,rig.clean?.8:.7,.45);
+    add(room[0],.18*roomy*rhythmLevel,-1);add(room[1],.18*roomy*rhythmLevel,1);
   }
   if(performance.bass.length && bassLevel){
     const di=bassTrack(performance.bass,length,rate);
@@ -388,7 +503,9 @@ export function renderRig(performance,seconds,{rig=RIG,feel=FEEL,levels=LEVELS,r
   const leadRig={...rig,mid:clamp(rig.mid+2,0,10),bass:clamp(rig.bass-1,0,10),tight:false};
   if(performance.lead.length && leadLevel){
     const gain=.62,dry=amp(leadTrack(performance.lead,length,rate,1),rate,leadRig);
-    add(dry,gain*leadLevel,-.06);
+    // The lead's chorus is lighter than the rhythm's, spread a little either side of centre.
+    if(rig.chorus){add(pedals(dry,0,.6),gain*leadLevel*.5,-.35);add(pedals(dry,Math.PI,.6),gain*leadLevel*.5,.35)}
+    else add(dry,gain*leadLevel,-.06);
     const [dl,dr]=pingPong(dry,rate,clamp(performance.beat*1.5,.25,.6));
     const echo=feel.delay/10*.42*gain*leadLevel;
     add(dl,echo,-.8);add(dr,echo,.8);

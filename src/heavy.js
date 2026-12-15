@@ -4,17 +4,41 @@
 // Pure data: amp.js turns the performance into sound.
 import {noteLabel} from './band.js';
 
-export const RHYTHMS=['rest','sustain','chug','drive','gallop','tremolo'];
+// Strum and arpeggio play full chords, for clean and chorused tones; the rest are power chords.
+export const RHYTHMS=['rest','sustain','chug','drive','gallop','tremolo','strum','arpeggio'];
 // The lead is one guitar playing one note at a time: stacked harmonies and octaves on a piano
 // melody sound wrong on guitar.
 export const LEADS=['rest','melody'];
 export const DRUMS=['off','halftime','backbeat','double','blast'];
 export const TUNINGS={'Drop D':[38,45,50,55,59,64],'E standard':[40,45,50,55,59,64]};
-export const RIG={gain:8,bass:6,mid:4,treble:6,presence:6,boost:true,tight:true};
+// The amp head, plus the pedals around it: a fuzz in front, a stereo chorus after. On the
+// clean channel the gain knob only adds warmth.
+export const RIG={gain:8,bass:6,mid:4,treble:6,presence:6,boost:true,tight:true,clean:false,fuzz:0,chorus:0,speed:4};
 // The lead plays the melody as written by default: every note picked, a little vibrato on long
 // notes. Slides and bends add glides the pianist never played, so they start at zero.
 export const FEEL={vibrato:3,slides:0,bends:0,delay:4,reverb:4};
 export const LEVELS={rhythm:7,lead:7,bass:6,drums:6};
+// Starting sounds: a rig, a lead feel, a mix and how the band builds through the busy sections
+// (rhythm, drums, intensity per step), and how hard it is ever played (most, 5 if not given).
+// The AI producer can land anywhere between them.
+export const SOUNDS={
+  metal:{name:'High-gain metal',rig:RIG,feel:FEEL,levels:LEVELS,quiet:'sustain',
+    build:[['chug','halftime',3],['drive','halftime',4],['gallop','double',4],['tremolo','double',5]]},
+  chorus:{name:'Chorused clean · 80s ballad',quiet:'arpeggio',
+    rig:{gain:3,bass:5,mid:5,treble:6,presence:5,boost:false,tight:false,clean:true,fuzz:0,chorus:7,speed:3},
+    feel:{vibrato:4,slides:0,bends:0,delay:5,reverb:8},levels:{rhythm:6,lead:8,bass:6,drums:6},
+    build:[['arpeggio','halftime',2],['arpeggio','halftime',3],['strum','halftime',4],['strum','halftime',5]]},
+  fuzz:{name:'Fuzz wall · 90s alt rock',quiet:'sustain',
+    rig:{gain:5,bass:6,mid:4,treble:6,presence:5,boost:false,tight:false,clean:false,fuzz:8,chorus:0,speed:4},
+    feel:{vibrato:4,slides:0,bends:0,delay:3,reverb:4},levels:{rhythm:8,lead:7,bass:6,drums:7},
+    build:[['sustain','halftime',3],['strum','backbeat',4],['strum','backbeat',4],['tremolo','backbeat',5]]},
+  chill:{name:'Chill chorus · dreamy clean',quiet:'arpeggio',most:3,
+    rig:{gain:2,bass:5,mid:4,treble:5,presence:4,boost:false,tight:false,clean:true,fuzz:0,chorus:8,speed:2},
+    feel:{vibrato:3,slides:0,bends:0,delay:6,reverb:9},levels:{rhythm:6,lead:7,bass:5,drums:4},
+    build:[['arpeggio','halftime',1],['arpeggio','halftime',2],['arpeggio','halftime',2],['arpeggio','halftime',3]]}
+};
+// Full chords turn to mud through fuzz or high gain, so a guitarist plays power chords there.
+export const fullChords=rig=>!rig || rig.clean || (!rig.fuzz && rig.gain<5);
 
 export const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
 const median=list=>{
@@ -31,18 +55,23 @@ const chance=(i,salt)=>{const x=Math.sin(i*12.9898+salt*78.233)*43758.5453;retur
 // Basic Pitch hears a piano note's overtones as notes of their own: an octave, a twelfth or two
 // octaves up, clearly quieter than the note, and never before it. A note nearly as loud as the
 // one below it, or one struck first, is the pianist doubling the bass in the right hand.
+// The tune often sits an octave or a twelfth over the left hand, struck with it and only a
+// little softer (about 0.9 of it); a bass note's overtones in the tune's register come out far
+// softer (0.7 and under). So over a bass note, only a clearly softer note counts as an overtone,
+// and a small difference in how loud the recording decodes cannot take a tune note away.
 function withoutGhosts(sorted){
   const ghostOf=(n,m)=>m!==n && [12,19,24].includes(n.pitch-m.pitch) && m.time<=n.time+.025;
+  const softer=(n,m)=>n.level<m.level*(m.pitch<60 && n.pitch>=60?.7:.85);
   return sorted.filter((n,i)=>{
     for(let j=i;j>=0 && n.time-sorted[j].time<4;j--){
       const m=sorted[j];
       if(!ghostOf(n,m))continue;
-      const together=n.time-m.time<.07 && n.level<m.level*.85;
-      const under=m.time<n.time-.07 && m.time+m.duration>n.time && n.level<.42 && n.level<m.level*.85;
+      const together=n.time-m.time<.07 && softer(n,m);
+      const under=m.time<n.time-.07 && m.time+m.duration>n.time && n.level<.42 && softer(n,m);
       if(together || under)return false;
     }
     for(let j=i+1;j<sorted.length && sorted[j].time-n.time<.07;j++)
-      if(ghostOf(n,sorted[j]) && n.level<sorted[j].level*.85)return false;
+      if(ghostOf(n,sorted[j]) && softer(n,sorted[j]))return false;
     return true;
   });
 }
@@ -60,32 +89,51 @@ export function split(notes){
     if(!events.length || n.time-events.at(-1)[0].time>.06)events.push([]);
     events.at(-1).push(n);
   }
-  const melody=[],used=new Set();
+  const melody=[],used=new Set(),origin=new Map();
   let lead;
   for(const event of events){
     const loudest=Math.max(...event.map(n=>n.level));
     const score=n=>n.level+.3*Math.min(1,n.duration/.45)+.014*(n.pitch-60)-.018*Math.abs(n.pitch-(lead??n.pitch));
-    const top=event.filter(n=>n.pitch>=57 && n.level>=loudest*.55 && n.level>=.3 && (n.pitch>=60 || n.level>=.45))
+    const candidates=event.filter(n=>n.pitch>=57 && n.level>=loudest*.55 && n.level>=.3 && (n.pitch>=60 || n.level>=.45));
+    // A note and its octave struck together are one note of the tune, doubled: the lead stays
+    // in the line's register (the lower octave to begin with) rather than jumping for one note.
+    const register=n=>Math.abs(n.pitch-(lead??-Infinity));
+    const top=candidates.filter(n=>!candidates.some(m=>Math.abs(m.pitch-n.pitch)===12 && register(m)<register(n)))
       .sort((a,b)=>score(b)-score(a))[0];
     if(!top)continue;
     const last=melody.at(-1);
-    // A held melody note picked up again a moment later is the same note.
+    // A held melody note picked up again a moment later is the same note. Basic Pitch often splits
+    // one strike into a short attack and its ring, each a little louder than the last: the attack
+    // is the strike. It also hears a string stir before it is struck, faintly, barely over the
+    // floor (so faint that it might as well not have been heard): a far louder detection, or
+    // any louder one after such a faint one, is the strike, and the note takes its time.
     if(last && last.pitch===top.pitch && top.time-last.time<.26){
-      last.duration=Math.max(last.duration,top.time+top.duration-last.time);
+      const end=Math.max(last.time+last.duration,top.time+top.duration);
+      const faint=last.level<.36;
+      if(top.level>last.level*(faint?1.2:1.6)){last.time=top.time;last.level=top.level}
+      last.duration=end-last.time;
       used.add(top);continue;
+    }
+    // A chord split across two events by a frame of timing is still one attack: the louder
+    // note is the tune, and the other goes back to the accompaniment.
+    if(last && top.time-last.time<.06){
+      if(top.level<=last.level)continue;
+      melody.pop();used.delete(origin.get(last));
     }
     // Inner notes of an arpeggio: quieter than the line and well below it.
     if(last && top.time-last.time<.5 && top.pitch<last.pitch-7 && top.level<last.level*.85)continue;
     if(last && top.time-last.time<.11 && top.level<last.level)continue;
-    melody.push({...top});used.add(top);lead=top.pitch;
+    const note={...top};
+    melody.push(note);used.add(top);origin.set(note,top);lead=top.pitch;
   }
   const line=octaveLine(melody,clean);
-  for(const n of melody)if(!line.includes(n))used.delete(sorted.find(m=>m.time===n.time && m.pitch===n.pitch));
+  for(const n of melody)if(!line.includes(n))used.delete(origin.get(n));
   return {melody:line,accompaniment:sorted.filter(n=>!used.has(n))};
 }
 
-// Where the pianist doubles the tune in octaves, the tune is the doubled notes. A lone, quieter
-// note between them is an inner voice or a misread, and a single guitar line leaves it out.
+// Where the pianist doubles the tune in octaves, the tune is the doubled notes. A lone note
+// between them is an inner voice or a misread unless it is as loud as the tune, and a single
+// guitar line leaves it out.
 function octaveLine(melody,notes){
   const doubled=n=>notes.some(m=>Math.abs(m.pitch-n.pitch)===12 && m.time>=n.time-.1 && m.time<=n.time+.25);
   const paired=melody.filter(doubled);
@@ -95,7 +143,7 @@ function octaveLine(melody,notes){
     const around=melody.filter(m=>Math.abs(m.time-n.time)<4);
     // Only where much of the tune nearby is doubled, as in a bare octave intro.
     if(near.length<4 || near.length<around.length*.35)return true;
-    return n.level>=.85*median(near.map(m=>m.level));
+    return n.level>=.95*median(near.map(m=>m.level));
   });
 }
 
@@ -234,17 +282,19 @@ export function analyze(notes,duration){
 }
 
 // The tune a single guitar should play. The main notes, which land on the tune's big beats,
-// always stay. Between them, three things a piano does sound like stray extra notes on guitar,
+// always stay. Between them, four things a piano does sound like stray extra notes on guitar,
 // and are left to the accompaniment: striking the same note again before the tune moves on (a
 // guitarist lets it ring); a note clearly quieter than the tune around it (an inner voice of the
-// right hand, not the tune); and the rolled chord after the tune's final note.
+// right hand, not the tune); a lone flick too short to hold, struck well away from the half beat
+// (a grace note or a finger brushing a key on the way to the main note); and the rolled chord
+// after the tune's final note.
 function mainTune(melody,accompaniment,beat){
   const tune=attacks(melody);
   const steps=tune.slice(1).map((t,i)=>t-tune[i]).filter(g=>g>=beat*2.5 && g<=beat*6);
   if(steps.length<6)return {melody,accompaniment};
   const big=median(steps);
   const strong=attacks(leftHand(accompaniment));
-  const anchors=new Set(pulseTrack(tune,big,{smooth:false,strong,bend:.15}).map(a=>a.time));
+  const anchors=new Set(tuneBeats(melody,big,strong).map(a=>a.time));
   const main=n=>anchors.has(n.time);
   const dropped=[];
   const kept=[];
@@ -253,13 +303,25 @@ function mainTune(melody,accompaniment,beat){
     const before=melody.slice(0,i).reverse().find(main),after=melody.slice(i+1).find(main);
     const ref=Math.max(before?.level??0,after?.level??0),last=kept.at(-1);
     const repeat=last && last.pitch===n.pitch && n.time-last.time<big*1.1;
-    const quiet=n.level<ref*.75;
+    // A note held through much of the beat may sit a little under the tune (a passing note);
+    // a short one has to be nearly as loud, or it is an inner voice.
+    const held=clamp((n.duration/big-.2)/.25,0,1);
+    const quiet=n.level<ref*(.85-.15*held);
     const ending=before && !after && n.time-before.time<big*1.5;
     if(repeat){last.duration=Math.max(last.duration,n.time+n.duration-last.time)}
     if(repeat || quiet || ending){dropped.push(n);return}
     kept.push(n);
   });
-  return {melody:kept,accompaniment:[...accompaniment,...dropped].sort((a,b)=>a.time-b.time||a.pitch-b.pitch)};
+  // Flicks, among what is left: the only note between two main notes, too short to hold, and
+  // well off the half beat. A run of quick notes has company and stays.
+  const tune2=kept.filter((n,i)=>{
+    const before=kept[i-1],after=kept[i+1];
+    if(main(n) || !before || !after || !main(before) || !main(after))return true;
+    const flick=n.duration<big*.2 && Math.abs((n.time-before.time)/(after.time-before.time)-.5)>.25;
+    if(flick)dropped.push(n);
+    return !flick;
+  });
+  return {melody:tune2,accompaniment:[...accompaniment,...dropped].sort((a,b)=>a.time-b.time||a.pitch-b.pitch)};
 }
 
 // What a producer would want to know about each section, small enough for one AI request.
@@ -278,8 +340,9 @@ export function describe(analysis){
 
 // A dependable default: where the piano plays its melody alone, the lead plays it alone (any
 // chords there would be guessed from the melody); quiet passages with some left hand get
-// ringing chords; then the busy sections build one by one.
-export function autoPlan(analysis){
+// ringing chords (or arpeggios, for a clean sound); then the busy sections build one by one.
+export function autoPlan(analysis,sound='metal'){
+  const {build,quiet,most=5}=SOUNDS[sound]??SOUNDS.metal;
   const busy=analysis.sections.filter(s=>s.busy).length;
   // Faint, clipped notes in an otherwise empty bass register are misreads, not a left hand.
   const low=attacks(leftHand(analysis.accompaniment).filter(n=>n.level>=.3 && n.duration>=.12));
@@ -287,10 +350,9 @@ export function autoPlan(analysis){
   return analysis.sections.map((s,i)=>{
     const bare=low.filter(t=>t>=s.start && t<s.end).length<(s.end-s.start)/3;
     if(bare)return {rhythm:'rest',lead:'melody',drums:'off',intensity:2};
-    if(!s.busy)return {rhythm:'sustain',lead:'melody',drums:i===0?'off':'halftime',intensity:i===0?2:4};
-    const step=Math.min(3,Math.floor(k++*4/Math.max(1,busy)));
-    return {rhythm:['chug','drive','gallop','tremolo'][step],lead:'melody',
-      drums:['halftime','halftime','double','double'][step],intensity:[3,4,4,5][step]};
+    if(!s.busy)return {rhythm:quiet,lead:'melody',drums:i===0?'off':'halftime',intensity:i===0?2:Math.min(4,most)};
+    const [rhythm,drums,intensity]=build[Math.min(3,Math.floor(k++*4/Math.max(1,busy)))];
+    return {rhythm,lead:'melody',drums,intensity};
   });
 }
 
@@ -334,7 +396,8 @@ function voicing(root,tuning){
 
 // Turn the plan into what each guitar plays. Times are the piano's own, so the guitars sit on
 // the recording even when the tempo drifts.
-export function perform(source,plan,{feel=FEEL,tuning=source.tuning}={}){
+export function perform(source,plan,{feel=FEEL,tuning=source.tuning,rig}={}){
+  const full=fullChords(rig);
   // One steady pulse for the whole piece, shared by every part, with the piece moved onto it.
   const {analysis,track}=steady(source);
   const {beat}=analysis;
@@ -355,7 +418,30 @@ export function perform(source,plan,{feel=FEEL,tuning=source.tuning}={}){
     hits=hits.map(h=>h.time);
     const changes=chordList.filter(c=>c.end>s.start && c.time<s.end-.2).map(c=>Math.max(c.time,s.start));
     const strokes=[];
+    const rootAt=t=>chordAt(chordList,t).root;
     if(part.rhythm==='sustain')changes.forEach((t,k)=>strokes.push({time:t,end:Math.min(changes[k+1]??s.end,t+3.5),open:true,main:true}));
+    else if(part.rhythm==='strum'){
+      // Strummed eighths: down on the beat, up between, each ringing into the next.
+      const at=hits.filter((_,k)=>counts[k]%2===0),up=hits.map((_,k)=>counts[k]%4===2).filter((_,k)=>counts[k]%2===0);
+      at.forEach((t,k)=>{
+        const change=k===0 || rootAt(t)!==rootAt(at[k-1]);
+        strokes.push({time:t,end:at[k+1]??Math.min(s.end,t+beat*2),open:true,main:change || !up[k],up:up[k] && !change,chord:true});
+      });
+      // The bass holds each root until the next one.
+      const mains=strokes.filter(st=>st.main);
+      mains.forEach((st,k)=>st.hold=mains[k+1]?.time??st.end);
+    }else if(part.rhythm==='arpeggio'){
+      // One string a pulse, climbing the chord and back, each note ringing until the chord
+      // changes. The bass takes the root on the beat.
+      let step=0;
+      hits.forEach((t,k)=>{
+        if(k && rootAt(t)!==rootAt(hits[k-1]))step=0;
+        const change=chordList.find(c=>c.time>t+.02)?.time??s.end;
+        const end=Math.max(t+.1,Math.min(s.end,change,t+3));
+        strokes.push({time:t,end,open:true,main:step%4===0,note:step,hold:Math.max(t+.1,Math.min(hits[k+4]??end,change,s.end)),chord:true});
+        step++;
+      });
+    }
     else if(part.rhythm!=='rest')hits.forEach((t,k)=>{
       const next=hits[k+1]??Math.min(s.end,t+beat*2),gap=next-t;
       const accent=k===0 || chordAt(chordList,t).root!==chordAt(chordList,hits[k-1]).root;
@@ -373,9 +459,19 @@ export function perform(source,plan,{feel=FEEL,tuning=source.tuning}={}){
     });
     let held;
     for(const st of strokes){
-      // A beat's chord holds through its subdivisions, so the root only moves on the beat.
-      if(st.main || !held)held=powerChord(all,chordList,st.time,tuning);
+      // A beat's chord holds through its subdivisions, so the root only moves on the beat. A
+      // full chord keeps one shape until the chord changes, so an arpeggio never stumbles.
+      const chord=chordAt(chordList,st.time);
+      if(!held || (st.chord?held.chord!==chord:st.main))held={...powerChord(all,chordList,st.time,tuning),chord};
       const {root,fifth}=held;
+      if(st.chord){
+        const shape=full?barre(held):fifth?[root,root+7,root+12]:[root,root+12,root+24];
+        const pitches=st.note!==undefined?[shape[ARPEGGIOS[shape.length][st.note%8]]]:st.up?shape.slice(full?-4:-2):shape;
+        rhythm.push({time:st.time,duration:Math.max(.05,st.end-st.time),pitches,mute:0,up:Boolean(st.up),
+          level:scale*(st.note!==undefined?.8:st.up?.72:.95),voicing:full || st.note!==undefined?'chord':undefined});
+        if(st.main)bass.push({time:st.time,duration:Math.max(.05,st.hold-st.time),pitch:root-12,level:scale*.9,mute:0});
+        continue;
+      }
       const mute=st.tremolo?.25:st.open?.08:.85;
       rhythm.push({time:st.time,duration:Math.max(.05,st.end-st.time),pitches:mute>.5?(fifth?[root,root+7]:[root,root+12]):fifth?[root,root+7,root+12]:[root,root+12],
         mute,up:Boolean(st.up),level:scale*(st.open && !st.tremolo?1:st.up?.8:.9)});
@@ -471,7 +567,7 @@ export function steady(analysis){
   const gaps=tune.slice(1).map((t,i)=>t-tune[i]).filter(g=>g>=beat*2.5 && g<=beat*6);
   const big=gaps.length>=6?median(gaps):0,per=Math.round(big/beat);
   if(!big || per<2 || per>6)return {analysis,track:own()};
-  const anchors=pulseTrack(tune,big,{smooth:false,strong:low,bend:.15});
+  const anchors=tuneBeats(melody,big,low);
   // A passage boundary: where the texture changes between bare and busy.
   const cuts=analysis.sections.filter((s,i)=>i && s.busy!==analysis.sections[i-1].busy).map(s=>s.start);
   const groups=[];
@@ -519,6 +615,63 @@ export function steady(analysis){
   return {analysis:played,track:[...track,...rest].sort((a,b)=>a.time-b.time),warp};
 }
 export const beatGrid=analysis=>steady(analysis).track;
+
+// The tune's big beats, chosen as a whole rather than one at a time. A tracker that picks each
+// beat as it goes can be led off by one stray note: it bends its tempo toward it and never comes
+// back. Here every path through the tune's attacks is scored at once: each beat earns how strong
+// its note is (loud, held, struck with the left hand), and loses for a tempo that jumps from the
+// beat before or strays far from the piece's own, and for beats it skips because the tune holds a
+// note or rests. The best path wins. Skipped beats are filled in evenly, a gap of more than four
+// beats starts a new run, and runs under four beats are left out. Same shape as pulseTrack.
+export function tuneBeats(melody,big,strong=[]){
+  const times=attacks(melody);
+  if(times.length<2)return [];
+  const near=(t,list,within)=>list.filter(x=>Math.abs(x-t)<within);
+  const salience=times.map(t=>Math.max(...melody.filter(n=>n.time>=t-1e-6 && n.time<t+.06)
+    .map(n=>n.level*(.55+.45*Math.min(1,n.duration/(.5*big))))) + (near(t,strong,.04).length?.1:0));
+  const JUMP=5,STRAY=1,SKIP=.35,BREAK=2;
+  const prior=p=>-STRAY*Math.log(p/big)**2;
+  // A state is a pair of real beats, the later one last, with m beats from the first to it.
+  // ended[j] is the best path that finished before beat j, for a new run to start from.
+  const states=[],byLast=times.map(()=>[]),ended=times.map(()=>0);
+  for(let k=1;k<times.length;k++){
+    for(let j=0;j<k;j++){
+      const gap=times[k]-times[j];
+      if(gap>4.6*big)continue;
+      for(let m=1;m<=4;m++){
+        const p=gap/m;
+        if(p<.6*big || p>1.6*big)continue;
+        let best=ended[j]-BREAK+salience[j],from=null;
+        for(const s of byLast[j]){
+          const score=s.score-JUMP*Math.log(p/s.p)**2;
+          if(score>best){best=score;from=s}
+        }
+        const state={j,k,m,p,from,score:best+salience[k]+prior(p)-SKIP*(m-1)};
+        states.push(state);byLast[k].push(state);
+      }
+    }
+    const top=Math.max(0,...byLast[k].map(s=>s.score));
+    for(let i=k+1;i<times.length;i++)ended[i]=Math.max(ended[i],top);
+  }
+  // The best path is one run; where it began afresh, the best path that had ended before it is
+  // the run before, and so on back.
+  const best=list=>list.reduce((a,s)=>!a || s.score>a.score?s:a,null);
+  const runs=[];
+  for(let end=best(states);end && end.score>0;){
+    const chain=[];
+    for(let s=end;s;s=s.from)chain.unshift(s);
+    const run=[times[chain[0].j]];
+    for(const s of chain){
+      for(let q=1;q<s.m;q++)run.push(times[s.j]+(times[s.k]-times[s.j])*q/s.m);
+      run.push(times[s.k]);
+    }
+    runs.unshift(run);
+    end=best(states.filter(s=>s.k<chain[0].j));
+  }
+  const out=[];
+  runs.filter(run=>run.length>=4).forEach((run,r)=>run.forEach((time,count)=>out.push({time,count,run:r})));
+  return out;
+}
 
 // Patterns over eight pulses, counted from the last chord change. Half time puts the snare
 // four pulses in: a backbeat if the pulse is a sixteenth, half time if it is an eighth, so it
@@ -571,17 +724,30 @@ function powerChord(notes,chordList,t,tuning){
   const sounding=notes.filter(n=>n.time<=t+.04 && n.time+n.duration>=t+.02);
   const pcs=new Set(sounding.map(n=>n.pitch%12));
   const rubs=pc=>[...pcs].some(x=>[1,11].includes((x-pc+12)%12));
-  let root=chordAt(chordList,t).root;
+  const chord=chordAt(chordList,t);
+  let root=chord.root,third=chord.minor?3:4;
   if(rubs(root)){
     const bass=sounding.filter(n=>n.pitch<60).sort((a,b)=>a.pitch-b.pitch)[0];
-    if(bass)root=bass.pitch%12;
+    // Under the pianist's own bass note the chord's quality is unknown, so no third.
+    if(bass && bass.pitch%12!==root){root=bass.pitch%12;third=null}
   }
-  return {root:voicing(root,tuning),fifth:!rubs((root+7)%12)};
+  if(third!==null && rubs((root+third)%12))third=null;
+  return {root:voicing(root,tuning),fifth:!rubs((root+7)%12),third};
+}
+// Which string of the shape each of eight pulses picks: up from the root and back down. A shape
+// that lost its third or fifth gets its own pattern, so no note is picked twice in a row.
+const ARPEGGIOS={6:[0,2,3,4,5,4,3,2],5:[0,2,3,4,3,2,1,2],4:[0,1,2,3,2,1,2,3],3:[0,1,2,1,0,1,2,1]};
+// The barre shape a guitarist grabs for a full chord: root on the lowest string, then fifth,
+// octave, third, fifth and octave. A note that would rub with the piano is left out.
+function barre({root,fifth,third}){
+  return [0,fifth?7:null,12,third===null?null:12+third,fifth?19:null,24].filter(x=>x!==null).map(x=>root+x);
 }
 
 // Rhythm tab in the shapes a player expects: one finger across three strings in Drop D,
 // the root on the low string with the fifth and octave two frets up in E standard.
+// Full chords and arpeggios have no one-finger shape: the general tab arranger lays them out.
 export function rhythmTab(performance,tuning,capo=0){
+  if(performance.rhythm.some(r=>r.voicing))return null;
   const strings=TUNINGS[tuning],groups=[];
   for(const r of performance.rhythm){
     const fret=r.pitches[0]-strings[0]-capo;

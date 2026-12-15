@@ -228,6 +228,105 @@ test('the tune drops re-struck notes and quiet chord tones, never the main notes
   tune.splice(19,0,64);
   assert.deepEqual(a.melody.map(n=>n.pitch),tune);
 });
+test('a short flick just before a main note is left out, a held note on the half beat stays',()=>{
+  const {notes,steps,end}=rubato();
+  // A tenth-of-a-second F4 four fifths of the way to the next main note, as loud as the tune:
+  // a finger brushing a key on the way, heard in Ezio's Family at 0:28 as an extra note.
+  // A softer re-strike of the main note comes first, as in the recording.
+  notes.push(note(steps[7]+.55*(steps[8]-steps[7]),69,.3,.55),note(steps[7]+.8*(steps[8]-steps[7]),65,.1,.62));
+  // An E4 held on the half beat is part of the tune.
+  notes.push(note(steps[12]+.5*(steps[13]-steps[12]),64,.45,.6));
+  const a=analyze(notes,end+2);
+  const tune=steps.map((_,k)=>[62,65,67,69][k%4]);
+  tune.splice(13,0,64);
+  assert.deepEqual(a.melody.map(n=>n.pitch),tune);
+});
+test('a tune note struck with its bass an octave below, a little softer, is not taken for an overtone',()=>{
+  // F4 over F3 at 0.83 of it: the tune over the left hand, as at 0:26 in Ezio's Family, where it
+  // decodes at about 0.88 and a slightly softer decode dropped it. A bass note's own overtones up
+  // there come out far softer, like this D4 over D3 at 0.6, and still go.
+  const notes=[note(0,62,.8,.6),note(1,65,.8,.5),note(1,53,.9,.6),note(2,67,.8,.6),note(3,69,.8,.6),note(3.5,50,.9,.7),note(3.5,62,.3,.42)];
+  assert.deepEqual(split(notes).melody.map(n=>n.pitch),[62,65,67,69]);
+});
+test('a faint stir of a string before it is struck does not move the note earlier',()=>{
+  // Basic Pitch hears the G4 stir just over the level floor a fifth of a second before the strike.
+  const {melody}=split([note(0,62,.8,.6),note(1,65,.8,.6),note(1.8,67,.2,.31),note(2,67,.8,.65),note(3,69,.8,.6)]);
+  assert.deepEqual(melody.map(n=>n.pitch),[62,65,67,69]);
+  assert.equal(melody[2].time,2);
+  assert.ok(Math.abs(melody[2].duration-.8)<1e-9,'duration '+melody[2].duration);
+  // A strike heard as its attack and then its slightly louder ring keeps the attack's time.
+  const ring=split([note(0,74,.09,.55),note(.1,74,1,.68)]).melody;
+  assert.equal(ring.length,1);
+  assert.equal(ring[0].time,0);
+});
+test('a chord heard a frame of timing apart gives the same tune as one heard together',()=>{
+  // D3, F4 and A4 struck as one chord: Basic Pitch may place the A4 a few hundredths late,
+  // past the window that groups a chord, as at 0:20 in Ezio's Family.
+  const chord=late=>split([note(0,67,.8,.6),note(1,50,.4,.31),note(1.028,65,.33,.33),note(1+late,69,.46,.52)]);
+  for(const late of [.04,.064])assert.deepEqual(chord(late).melody.map(n=>n.pitch),[67,69],'A4 at +'+late);
+  assert.ok(chord(.064).accompaniment.some(n=>n.pitch===65));
+});
+test('a note doubled at the octave keeps the lead in the line\'s register',()=>{
+  const {melody}=split([note(0,62,.8,.6),note(1,65,.8,.6),note(2,62,.8,.6),note(2,74,.8,.6),note(3,67,.8,.6)]);
+  assert.deepEqual(melody.map(n=>n.pitch),[62,65,62,67]);
+});
+test('between octave-doubled notes, a lone note needs the tune\'s own strength to be played',()=>{
+  const tune=[74,77,79,81,74,77,79,77];
+  const notes=[];
+  tune.forEach((p,i)=>notes.push(note(i*1.1,p,1,.65),note(i*1.1+.08,p+12,.9,.6)));
+  // A lone D5 at 0.88 of the doubled tune. The intro of Ezio's Family has these at 0.8 to 0.85,
+  // and a slightly louder decode lifted the one at 6.2 s into the lead.
+  notes.push(note(5.95,74,.3,.57));
+  assert.deepEqual(split(notes).melody.map(n=>n.pitch),tune);
+  // One as loud as the tune is part of it.
+  notes.push(note(2.85,79,.3,.66));
+  assert.deepEqual(split(notes).melody.map(n=>n.pitch),[...tune.slice(0,3),79,...tune.slice(3)]);
+});
+test('a short inner note must be nearly as loud as the tune, a held passing note may be a little softer',()=>{
+  const {notes,steps,end}=rubato();
+  const at=(k,f)=>steps[k]+f*(steps[k+1]-steps[k]);
+  // A tenth-of-a-second C4 on the half beat at 0.8 of the tune: an inner voice.
+  notes.push(note(at(6,.5),60,.1,.52));
+  // An E4 held on the half beat at 0.72 of the tune, as at 0:24 in Ezio's Family: part of the tune.
+  notes.push(note(at(12,.5),64,.45,.47));
+  const a=analyze(notes,end+2);
+  const tune=steps.map((_,k)=>[62,65,67,69][k%4]);
+  tune.splice(13,0,64);
+  assert.deepEqual(a.melody.map(n=>n.pitch),tune);
+});
+test('quiet stray notes on a quicker grid do not pull the tune\'s beat away from it',()=>{
+  const {notes,steps,end}=rubato();
+  const at=(k,f)=>steps[k]+f*(steps[k+1]-steps[k]);
+  // Two soft, short notes three quarters of a beat apart, the shape of a quicker tempo, as at 0:30
+  // in Ezio's Family. Followed one beat at a time, the beat bent onto them, and as beats of the
+  // tune they were played.
+  notes.push(note(at(5,.73),60,.09,.38),note(at(6,.53),64,.09,.38));
+  const a=analyze(notes,end+2);
+  assert.deepEqual(a.melody.map(n=>n.pitch),steps.map((_,k)=>[62,65,67,69][k%4]));
+});
+test('the tune stays the same when the recording decodes a little louder or softer',()=>{
+  // Borderline notes from Ezio's Family: a held passing E4 a little under the tune, a tune note
+  // over its bass at 0.88 of it, a faint stir before a strike, and soft stray notes.
+  const piece=()=>{
+    const {notes,steps,end}=rubato();
+    const at=(k,f)=>steps[k]+f*(steps[k+1]-steps[k]);
+    notes.find(n=>n.time===steps[9] && n.pitch===65).level=.57;
+    notes.push(note(steps[9],53,.9,.65));
+    notes.push(note(at(4,.5),64,.45,.5));
+    notes.push(note(steps[7]-.2,69,.2,.31));
+    notes.push(note(at(14,.734),65,.09,.38),note(at(15,.395),60,.09,.38),note(at(16,.744),65,.09,.38));
+    return {notes,end};
+  };
+  const {notes,end}=piece();
+  const heard=list=>analyze(list,end+2).melody.map(n=>[n.pitch,Math.round(n.time*20)]);
+  const reference=heard(notes.map(n=>({...n})));
+  let seed=7;
+  const random=()=>(seed=(seed*16807)%2147483647)/2147483647;
+  for(let run=0;run<40;run++){
+    const shifted=notes.map(n=>({...n,level:Math.min(1,n.level*(1+.05*(2*random()-1)))}));
+    assert.deepEqual(heard(shifted),reference,'run '+run);
+  }
+});
 test('a chord change heard just after a beat is played on that beat',()=>{
   const beats=[0,.5,1,1.5,2,2.5,3];
   const moved=onBeats([{time:0,end:2.012,root:2,name:'Dm'},{time:2.012,end:3.5,root:0,name:'C'}],beats,.5);

@@ -11,7 +11,7 @@ const request=(body=input,origin=new URL(url).origin,headers={})=>new Request(ur
   method:'POST',headers:{origin,'content-type':'application/json',...headers},body:JSON.stringify(body)
 });
 const plan={name:'Ashes',notes:'Big and dark.',tuning:'Drop D',
-  rig:{gain:8,bass:6,mid:4,treble:6,presence:6,boost:true,tight:true},
+  rig:{gain:8,bass:6,mid:4,treble:6,presence:6,boost:true,tight:true,clean:false,fuzz:0,chorus:0,speed:4},
   feel:{vibrato:7,slides:5,bends:5,delay:4,reverb:5},levels:{rhythm:7,lead:8,bass:6,drums:7},
   sections:[{rhythm:'sustain',lead:'melody',drums:'off',intensity:2},{rhythm:'chug',lead:'melody',drums:'halftime',intensity:3},
     {rhythm:'gallop',lead:'melody',drums:'double',intensity:4},{rhythm:'tremolo',lead:'melody',drums:'double',intensity:5}]};
@@ -48,7 +48,8 @@ test('only the musical summary reaches the model, with a schema sized to the pie
   assert.equal(schema.schema.properties.sections.maxItems,4);
 });
 test('a plan that does not fit the piece is refused and the producer is released',async()=>{
-  for(const bad of [{sections:plan.sections.slice(1)},{rig:{...plan.rig,gain:11}},{levels:{...plan.levels,drums:undefined}},
+  for(const bad of [{sections:plan.sections.slice(1)},{rig:{...plan.rig,gain:11}},{rig:{...plan.rig,fuzz:11}},{rig:{...plan.rig,chorus:-1}},
+    {rig:{...plan.rig,clean:'yes'}},{rig:{...plan.rig,speed:undefined}},{levels:{...plan.levels,drums:undefined}},
     {sections:plan.sections.map(s=>({...s,rhythm:'djent'}))},{sections:plan.sections.map(()=>({rhythm:'rest',lead:'rest',drums:'off',intensity:1}))}]){
     assert.equal((await produce(request(),env,async()=>provider({...plan,...bad}))).status,502);
   }
@@ -72,4 +73,29 @@ test('every knob in the schema is a bounded integer and every part an enum',()=>
   const part=properties.sections.items.properties;
   assert.ok(part.rhythm.enum.includes('tremolo') && part.lead.enum.join()==='rest,melody' && part.drums.enum.includes('halftime'));
   assert.deepEqual(Object.keys(part).sort(),properties.sections.items.required.slice().sort());
+});
+test('a named sound reaches the model as words, and its pedals come back on the rig',async()=>{
+  let sent;
+  // A chorused clean ballad, the way a request for Purple Rain should come back.
+  const ballad={...plan,name:'Rain on the Villa',rig:{gain:3,bass:5,mid:5,treble:6,presence:5,boost:false,tight:false,clean:true,fuzz:0,chorus:7,speed:3},
+    sections:[{rhythm:'rest',lead:'melody',drums:'off',intensity:2},{rhythm:'arpeggio',lead:'melody',drums:'halftime',intensity:3},
+      {rhythm:'arpeggio',lead:'melody',drums:'halftime',intensity:4},{rhythm:'strum',lead:'melody',drums:'halftime',intensity:5}]};
+  const response=await produce(request({...input,prompt:'Make it sound like Purple Rain by Prince'}),env,async(_,options)=>{
+    sent=JSON.parse(options.body);
+    return provider(ballad);
+  });
+  assert.equal(response.status,200);
+  assert.deepEqual(await response.json(),ballad);
+  assert.equal(JSON.parse(sent.messages[1].content).request,'Make it sound like Purple Rain by Prince');
+  // The model is told what each pedal does and how a named record maps onto them.
+  const system=sent.messages[0].content;
+  for(const words of ['clean = true','Fuzz','Chorus','Purple Rain','Smashing Pumpkins','arpeggio','strum'])assert.ok(system.includes(words),words);
+});
+test('the rig schema has the clean channel and the pedals, and the clean parts',()=>{
+  const {properties}=producerSchema(2);
+  const rig=properties.rig;
+  assert.deepEqual(rig.required.slice().sort(),Object.keys(rig.properties).sort());
+  assert.equal(rig.properties.clean.type,'boolean');
+  for(const k of ['fuzz','chorus','speed'])assert.deepEqual([rig.properties[k].type,rig.properties[k].minimum,rig.properties[k].maximum],['integer',0,10]);
+  for(const part of ['strum','arpeggio'])assert.ok(properties.sections.items.properties.rhythm.enum.includes(part));
 });
