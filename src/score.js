@@ -81,13 +81,14 @@ function histogram(notes){
   return hist;
 }
 // The key of a whole piece. A piece usually ends, and often starts, on its tonic in the bass.
-export function findKey(notes){
+export function findKey(notes,hint){
   if(!notes.length)return keyOf(0,'major');
   const scores=keyScores(histogram(notes));
   const sorted=[...notes].sort((a,b)=>a.time-b.time),end=sorted.at(-1).time;
   const lowest=list=>list.reduce((a,b)=>b.pitch<a.pitch?b:a,list[0]);
   const last=lowest(sorted.filter(n=>n.time>=end-2.5)),first=lowest(sorted.filter(n=>n.time<=sorted[0].time+2));
   for(const s of scores){
+    if(hint===s.tonic+" "+s.mode)s.score+=.025;
     if(last && last.pitch%12===s.tonic)s.score+=.06;
     if(first && first.pitch%12===s.tonic)s.score+=.03;
   }
@@ -713,7 +714,7 @@ export const DYNAMICS=['pp','p','mp','mf','f','ff'];
 // The score. notes are what Basic Pitch heard; grid is the bars from tab.js on the recording's
 // clock (retime with the band's unwarp); chords the estimated harmony [{time,root,minor}], also on
 // the recording's clock; tune the notes of the tune (heavy.js), a hint for the right hand.
-export function buildScore(raw,grid,{chords=[],tune=[],title='Transcription',key:keyChoice='auto',pedal=true,dynamics=true,chordSymbols=false}={}){
+export function buildScore(raw,grid,{chords=[],tune=[],title='Transcription',key:keyChoice='auto',keyHint,pedal=true,dynamics=true,chordSymbols=false}={}){
   grid=regularBars(grid);
   const meter=grid.meter,compound=meter.beat===3,pulseTicks=DIV*4/meter.unit,beatTicks=pulseTicks*meter.beat;
   const notes=cleanNotes(raw);
@@ -756,7 +757,7 @@ export function buildScore(raw,grid,{chords=[],tune=[],title='Transcription',key
   for(const e of left)e.graces=undefined;
 
   // Keys and spelling.
-  const home=keyChoice==='auto'?findKey(notes):{...keyOf(keyChoice.tonic,keyChoice.mode),confidence:null};
+  const home=keyChoice==='auto'?findKey(notes,keyHint):{...keyOf(keyChoice.tonic,keyChoice.mode),confidence:null};
   const barTicks=grid.bars.map(b=>[b.from*pulseTicks,b.to*pulseTicks]);
   const barOfTick=t=>{let k=barTicks.findIndex(([,to])=>to>t);return k<0?barTicks.length-1:k};
   const barNotes=barTicks.map(()=>[]);

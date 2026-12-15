@@ -167,7 +167,7 @@ function swingsPulse(analysis,segments){
 // last moment to cover). meter picks a time signature or leaves it to the piece ('auto'); shift
 // moves every bar line by whole pulses. Returns the pulse times from 0 to the end, which pulse
 // each bar starts and ends on, the count used and the one found, and the tempo of its beat.
-export function barGrid(analysis,track,end,{meter='auto',shift=0}={}){
+export function barGrid(analysis,track,end,{meter='auto',shift=0,hint}={}){
   const pulse=analysis.beat>0?analysis.beat:.5;
   let segments=pulseSegments(track,pulse);
   if(!segments.length)segments=[{times:[0]}];
@@ -197,7 +197,11 @@ export function barGrid(analysis,track,end,{meter='auto',shift=0}={}){
   const candidates=swung?scored.filter(s=>s.m.unit===4):scored;
   // Where nothing leans clearly any way (a noisy recording), common time is the safest count.
   const clear=Math.max(...candidates.map(s=>s.fit))>=.15;
-  const found=pick(clear?candidates:candidates.filter(s=>s.m.sig==='4/4')).m;
+  const baseline=pick(clear?candidates:candidates.filter(s=>s.m.sig==='4/4'));
+  // Only break close calls. A different arrangement can outweigh the song title.
+  const matching=candidates.filter(s=>s.m.sig===hint);
+  const suggested=matching.length?pick(matching):null;
+  const found=suggested && suggested.score>=baseline.score-.09?suggested.m:baseline.m;
   const chosen=candidates.filter(s=>s.m.sig===meter);
   const m=meter==='auto' || !TIME_SIGNATURES.includes(meter)?found:pick(chosen.length?chosen:scored.filter(s=>s.m.sig===meter)).m;
   const weights=meterWeights(m),size=m.bar;

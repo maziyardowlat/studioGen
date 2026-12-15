@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Compose · Formant</title><link rel="stylesheet" href="/src/session.css">
+<style>
+[hidden]{display:none!important}header nav{display:flex;gap:20px}nav a{font:14px system-ui;letter-spacing:0}
+.row{flex-wrap:wrap;gap:10px}.fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(155px,1fr));gap:0 16px}
+section{margin-top:16px}summary{cursor:pointer;color:var(--lime);margin:12px 0}
+textarea{resize:vertical;line-height:1.55}#ideas{justify-content:start;margin-bottom:18px}#ideas button{font-size:13px;border-radius:30px}
+#paper{background:#faf8ef;color:#121512;border-radius:10px;overflow:auto;max-height:72vh;margin:18px 0}
+#paper svg{display:block;margin:auto;max-width:100%;height:auto}#paper g.note{cursor:pointer}
+#paper .playing *{fill:#398146;stroke:#398146}
+h2{font:30px Georgia;margin:0}#listen{width:auto;margin:0}#state{color:var(--lime);display:block;margin-top:14px}
+#progress{width:100%}#versions{max-width:100%;width:auto}#result{scroll-margin-top:16px}
+#mix input[type=range],#expression{display:block;width:100%;margin:10px 0 18px}
+#mix output{float:right;color:var(--lime)}#mix{grid-template-columns:repeat(auto-fit,minmax(215px,1fr));gap:6px 24px}
+#review{color:var(--lime)}#mode{border-color:#84936d}
+</style></head><body><main>
+<header><a href="/">formant<span>.</span></a><nav><a href="/transcribe.html">Transcribe ↗</a><a href="/session.html">Session Band ↗</a></nav></header>
+<h1>Compose<span>.</span></h1>
+<p>Write an original solo piano piece. Use a song as inspiration for the mood, rhythm or texture.</p><p><a style="font:inherit;letter-spacing:0;color:var(--lime)" href="/transcribe.html#youtube">Transcribe a YouTube performance ↗</a></p>
+<section><form id="brief">
+<div id="ideas" class="row"><small>START WITH</small><button type="button" id="jazz">Midnight jazz</button><button type="button" id="drama">Dramatic pop</button><button type="button" id="sonata">Passionfruit × Beethoven</button></div>
+<label>What should it sound like?<textarea required maxlength="600" rows="3" id="prompt" placeholder="Start with a quiet, memorable melody. Let the bass gather momentum before a dramatic final refrain."></textarea></label>
+<div class="fields">
+<label>Generation<select name="mode" id="mode"><option>Standard</option><option>Masterpiece</option></select></label>
+<label>Rhythm<select name="rhythm"><option>Auto</option><option>Eighths</option><option>Triplets</option><option>Sixteenths</option></select></label>
+<label>Difficulty<select name="difficulty"><option>Intermediate</option><option>Advanced</option></select></label>
+<label>Target length<select name="seconds"><option value="30">30 seconds</option><option selected value="45">45 seconds</option><option value="60">60 seconds</option><option value="90">90 seconds</option><option value="120">120 seconds</option></select></label>
+<label>Tempo · BPM<input type="number" name="bpm" required min="60" max="144" value="84"></label>
+<label>Time signature<select name="meter"><option>4/4</option><option>3/4</option></select></label>
+</div>
+<details><summary>Style blend and expression</summary>
+<div class="fields"><label>A · Source mood<input name="sourceMood" maxlength="60" placeholder="e.g. mellow R&B"></label><label>B · Composer or style<input name="composerStyle" maxlength="60" placeholder="e.g. Beethoven"></label></div>
+<div class="fields" id="mix"></div></details>
+<details><summary>Key, style and arrangement</summary><div class="fields" id="extras"></div></details>
+<label hidden id="access">Invite code<input type="password" id="code" autocomplete="off"></label>
+<p id="cost">Each composition or revision sends your brief to Luna for two paid requests. Revisions also send the selected score.</p>
+<button class="primary" id="generate" disabled>Compose piano score</button>
+<output id="state" role="status">Connecting…</output>
+</form></section>
+<section id="result" hidden>
+<div class="row"><h2 id="title"></h2><select id="versions" aria-label="Saved versions"></select></div>
+<small id="meta"></small><p id="form"></p><p id="review"></p>
+<div class="fields"><label>Mechanical → Expressive<input type="range" id="expression" value="75"></label>
+<label>Acoustics<select id="room"><option>Studio</option><option selected>Intimate room</option><option>Concert hall</option></select></label></div>
+<div class="row"><button class="primary" id="listen">Play piano</button><button id="pdf" disabled>Print / Save PDF</button><button id="midi">MIDI ↓</button><button id="xml">MusicXML ↓</button></div>
+<input id="progress" aria-label="Playback position" type="range" min="0" step=".01" value="0">
+<output id="audio"></output><p id="engraving" role="status"></p>
+<div id="paper" aria-label="Piano sheet music"></div>
+<label>Revise this version<textarea id="revision" rows="2" maxlength="600" placeholder="Keep the hook, simplify the left hand in bars 1–4 and build to a bigger ending."></textarea></label>
+<button id="revise" disabled>Make a revision · 2 paid requests</button>
+<p id="storage">The last 10 versions stay in this browser. Select one to restore its brief and score.</p>
+</section></main><script type="module" src="/src/compose.js"></script></body></html>

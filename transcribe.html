@@ -21,6 +21,7 @@ section+section{margin-top:16px}
 #chords{max-height:65px;overflow:auto;word-spacing:10px}
 #status{margin-top:14px}
 #seek{min-width:100px}
+#youtube{margin:16px 0;padding:14px;border:1px solid #52604a;border-radius:12px}#youtube .row{gap:8px}#youtube button[hidden]{display:none}#yt-state{display:block;margin-top:10px}
 #file{display:none}
 #title{font:24px Georgia}
 nav a{font:14px system-ui;letter-spacing:0}
@@ -74,15 +75,27 @@ nav a{font:14px system-ui;letter-spacing:0}
 <header><a href="/">formant<span>.</span></a><button id="record-demo" aria-pressed="false" aria-describedby="record-hint">Record demo</button><nav><a href="/session.html">Session Band ↗</a></nav></header>
 <div class="demo-info"><span id="record-hint" role="status">Choose this tab, then press Play to record the visible page and selected mix. No microphone.</span> <a id="demo-download" hidden></a></div>
 <h1>Transcribe<span>.</span></h1>
-<p>Turn a piano performance into piano sheet music and guitar tab. Start with a clear solo recording.</p>
+<p>Turn a piano performance into piano sheet music and guitar tab. <a style="font:inherit;letter-spacing:0;color:var(--lime)" href="/compose.html">Compose an original piece ↗</a></p>
 <section id="drop">
 <div class="row"><strong id="name">Drop audio or video here</strong><button id="demo">Try piano demo</button><button id="pick" aria-controls="file">Import recording</button><input id="file" type="file" accept="audio/*,video/*,.mov,.m4a"></div>
 <p>MOV, MP4, M4A, MP3 or WAV · 5 minutes · 300 MB</p>
+<details id="youtube"><summary>YouTube to sheet music</summary>
+<label>YouTube link<input type="url" id="yt-url" placeholder="https://www.youtube.com/watch?v=…" autocomplete="off"></label>
+<div class="row"><button id="yt-open">Open video ↗</button><button id="yt-example">Use example</button></div>
+<p>On desktop Chrome, pause the video where the music starts. Return here and share the YouTube tab with tab audio enabled. Press Play on YouTube, then return here to finish.</p>
+<div class="row"><button id="yt-start">Share YouTube tab</button><button class="primary" hidden id="yt-finish">Stop and transcribe</button><button hidden id="yt-cancel">Discard</button></div>
+<small>Audio only · up to 5 minutes in real time · solo piano works best. Only capture music you have permission to use.</small>
+<output id="yt-state" role="status"></output></details>
 <label class="follow"><input type="checkbox" id="ai" checked>Hear the notes with AI on this device. Downloads the model and code on demand.</label>
 <label class="follow" id="model-row">Model<select id="model" style="width:auto;margin:0"><option value="piano">Piano · Onsets and Frames (Magenta)</option><option value="basic">Any instrument · Basic Pitch (Spotify)</option></select></label>
+<label>Song and artist (optional)<input type="text" id="song-title" maxlength="120" placeholder="Merry-Go-Round of Life — Joe Hisaishi"></label>
+<label class="follow"><input type="checkbox" id="song-guide">Use Luna for the next import</label>
+<small>Enter a title before importing. Luna receives the title and sampled note data, never audio. Up to two paid requests · US$0.02 invite allowance total.</small>
+<div id="song-auth" hidden><label>Invite code<input type="password" autocomplete="off" id="song-code"></label></div>
 <output id="status" role="status">Audio stays here unless you choose song identification.</output>
 </section>
 <section id="results" hidden>
+<div id="song-report" hidden><label class="follow"><input type="checkbox" id="song-use">Use Luna’s suggestions for automatic time and key</label><p id="song-summary"></p><div class="row" id="song-checks"></div></div>
 <div class="row"><strong id="title"></strong><small id="tempo"></small></div>
 <p id="mode"></p><p id="chords"></p>
 <details><summary>Identify song</summary>

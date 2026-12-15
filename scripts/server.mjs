@@ -1,3 +1,4 @@
+import { compose } from '../server/compose.js';
 import {identify} from '../server/identify.js';
 import { arrange } from '../server/arrange.js';
 import { produce } from '../server/producer.js';
@@ -32,7 +33,7 @@ const server = createServer(async (req, res) => {
     const url = new URL(req.url, 'http://' + host);
     if(url.pathname==='/api/identify') return await identify(req,res,process.env);
     if(url.pathname.startsWith('/api/')){
-      let body='';for await(const chunk of req){body+=chunk;if(body.length>(url.pathname==='/api/arrange'?48000:url.pathname==='/api/producer'?12000:4000)){res.writeHead(413);res.end('Request too large');return;}}
+      let body='';for await(const chunk of req){body+=chunk;if(body.length>(url.pathname==='/api/compose'?48000:url.pathname==='/api/arrange'?48000:url.pathname==='/api/producer'?12000:4000)){res.writeHead(413);res.end('Request too large');return;}}
       const request=new Request(url,{method:req.method,headers:req.headers,...(req.method==='POST'?{body}: {})});
       // The lab (lab.html) is local only. It paints nothing unless LAB_PAID=on is set in .env.
       if(url.pathname.startsWith('/api/lab/')){
@@ -40,9 +41,11 @@ const server = createServer(async (req, res) => {
         res.writeHead(response.status,Object.fromEntries(response.headers));res.end(Buffer.from(await response.arrayBuffer()));return;
       }
       // INVITE_CODES is optional here: set it in .env to try the invite-code flow on localhost.
-      const handler=url.pathname==='/api/arrange'?arrange:url.pathname==='/api/producer'?produce:handleArtworkRequest;
+      const handler=url.pathname==='/api/arrange'?arrange:url.pathname==='/api/producer'?produce:url.pathname==='/api/compose'?compose:handleArtworkRequest;
       const response=await handler(request,{OPENAI_API_KEY:process.env.OPENAI_API_KEY,INVITE_CODES:process.env.INVITE_CODES});
-      res.writeHead(response.status,Object.fromEntries(response.headers));res.end(Buffer.from(await response.arrayBuffer()));return;
+      res.writeHead(response.status,Object.fromEntries(response.headers));
+      for await(const chunk of response.body)res.write(chunk);
+      res.end();return;
     }
     const path=url.pathname==='/'?'/index.html':decodeURIComponent(url.pathname);
     if(path==='/murals/index.json'){res.writeHead(200,{'Content-Type':'application/json','Cache-Control':'no-cache','X-Content-Type-Options':'nosniff'});res.end(JSON.stringify(await listMurals()));return;}
@@ -59,7 +62,7 @@ const server = createServer(async (req, res) => {
       let body;try{body=await readFile(resolve(root,'lab/assets',standIn[1]));}catch{res.writeHead(404);res.end('Not found');return;}
       res.writeHead(200,{'Content-Type':imageType(standIn[1]),'Cache-Control':'no-cache','X-Content-Type-Options':'nosniff'});res.end(body);return;
     }
-    if(path!=='/index.html'&&path!=='/transcribe.html'&&path!=='/session.html'&&path!=='/worlds.html'&&path!=='/lab.html'&&path!=='/artwork-pack.json'&&!/^\/(src|lab)\/[a-z-]+\.(js|css)$/.test(path)){res.writeHead(404);res.end('Not found');return;}
+    if(path!=='/index.html'&&path!=='/compose.html'&&path!=='/transcribe.html'&&path!=='/session.html'&&path!=='/worlds.html'&&path!=='/lab.html'&&path!=='/artwork-pack.json'&&!/^\/(src|lab)\/[a-z-]+\.(js|css)$/.test(path)){res.writeHead(404);res.end('Not found');return;}
     res.writeHead(200, { 'Content-Type': mime[extname(path)], 'Cache-Control': 'no-cache','X-Content-Type-Options':'nosniff' });
     res.end(await readFile(resolve(root,path==='/artwork-pack.json'?'public/artwork-pack.json':'.'+path)));
   } catch { if(!res.headersSent)res.writeHead(500);res.end('Request could not be completed.'); }

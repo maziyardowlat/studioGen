@@ -1,3 +1,4 @@
+import {setupYoutube,trimCapture} from './youtube.js';
 import {electricMix,cleanSamples,smoothPart} from './electric.js';
 import {parseProgression} from './band.js';
 import {timing,harmony,wav,estimateKey} from './session-engine.js';
@@ -10,13 +11,14 @@ import {barGrid,retime,tabLayout,tabText,tabLegend} from './tab.js';
 import {renderRig,RATE} from './amp.js';
 import {setupDemoRecorder} from './demo-recorder.js';
 import {createRolls} from './visual.js';
-import {buildScore,keyOf,quartersAt,secondsAt} from './score.js';
+import {buildScore,findKey,keyOf,quartersAt,secondsAt} from './score.js';
 import {toMusicXML} from './musicxml.js';
 import {createSheet} from './sheet.js';
 import {writtenNotes,steadyClock,pianoSamples,renderPiano} from './score-audio.js';
 
 const el=id=>document.getElementById(id);
 const status=text=>el('status').textContent=text;
+let songHint;
 let rhythmNotes,ctx,original,notes,bpm,groups,guitar,started,current=-1,playing=[],busy=false,revision=0;
 let heavy,plan,show,section=-1;
 // The bars: the band's pulse (beats), its chords, the count found or chosen, the bars on the
@@ -54,6 +56,7 @@ async function decode(file){
     try{source=await decoder.decodeAudioData(extractAAC(bytes))}
     catch{throw Error('Cannot decode this recording. Try WAV or M4A.')}
   }
+  if(capturedFiles.has(file)) source=trimCapture(source,decoder);
   if(source.duration<1 || source.duration>300) throw Error('Choose 1 second to 5 minutes.');
   if(source.numberOfChannels===1) return source;
   const mono=decoder.createBuffer(1,source.length,rate),data=mono.getChannelData(0);
@@ -66,12 +69,20 @@ async function decode(file){
 // The recording shown (undefined for the demo), heard again when the model is changed.
 let loadedFile,loadedOnce=false;
 async function load(file){
-  if(busy)return;
+  if(busy||capturing)return;
+  const title=el('song-title').value.trim();
+  const guided=el('song-guide').checked;
+  if(guided&&!title){status('Enter a song title for Luna or turn off guidance.');el('song-title').focus();return}
+  songHint=null;
+  el('song-use').checked=false;
+  el('song-report').hidden=true;
+  el('song-checks').replaceChildren();
+  let context,warning='';
   busy=true;
   loadedFile=file;loadedOnce=true;
   stop();revision++;
   el('editor').hidden=el('results').hidden=el('sheet').hidden=true;
-  for(const id of ['demo','pick','ai','model']) el(id).disabled=true;
+  for(const id of ['yt-start','demo','pick','ai','model','song-title','song-guide','song-code']) el(id).disabled=true;
   try{
     ctx??=new AudioContext();
     if(file?.size>300*1024*1024) throw Error('Choose a file under 300 MB.');
@@ -79,6 +90,12 @@ async function load(file){
     el('name').textContent=file?.name||'Piano study';
     original=file?await decode(file):await demo();
     showFilm(file);
+    if(guided){
+      el('song-guide').checked=false;
+      status('Luna · checking song context…');
+      try{context=await songRequest('context',title)}
+      catch(e){warning=' '+e.message+' Using local transcription.'}
+    }
     const data=original.getChannelData(0);
     const analysis=timing(data,rate);
     bpm=analysis.bpm;
@@ -99,7 +116,7 @@ async function load(file){
     if(!notes.length) notes=spectral(data);
     if(!notes.length) throw Error('No clear notes found. Try a closer recording.');
     notes.sort((a,b)=>a.time-b.time);
-    el('title').textContent=file?file.name.replace(/\.[^.]+$/,''):'Piano study';
+    el('title').textContent=title||(file?file.name.replace(/\.[^.]+$/,''):'Piano study');
     el('match').textContent='';
     el('mode').textContent='Possible mode · '+modes(notes);
     const chords=harmony(data,rate,bpm,analysis.start);
@@ -110,6 +127,22 @@ async function load(file){
     bandChords=onBeats(beats.analysis.chords,beats.track.map(p=>p.time),heavy.beat);
     el('meter').value='auto';barShift=0;
     countBars();
+    if(context){
+      status('Luna · reviewing detected notes…');
+      try{
+        songHint=await reviewSong(title,context);
+        el('song-summary').textContent=context.observation+' '+songHint.observation;
+      }catch{
+        warning=' Review unavailable. Using local transcription.';
+        el('song-summary').textContent=context.observation;
+      }
+      el('song-report').hidden=false;
+      el('song-use').parentElement.style.display=songHint?'':'none';
+      if(songHint){
+        el('song-use').checked=true;
+        countBars();
+      }
+    }
     el('sheet').hidden=false;
     drawSheet();
     rolls.piano(heavy.melody,heavy.accompaniment,heavy.sections);
@@ -119,11 +152,11 @@ async function load(file){
     el('seek').max=original.duration;el('strip').scrollLeft=0;el('seek').value=0;
     el('results').hidden=false;
     rebuild();
-    status(engine+' · '+notes.length+' notes detected. Check the draft against the original.');
+    status(engine+' · '+notes.length+' notes detected. Check the draft against the original.'+warning);
   }catch(e){status(e.message)}
   finally{
     busy=false;
-    for(const id of ['demo','pick','ai','model']) el(id).disabled=false;
+    for(const id of ['yt-start','demo','pick','ai','model','song-title','song-guide','song-code']) el(id).disabled=false;
   }
 }
 const strings=()=>el('style').value==='Heavy'?TUNINGS[el('tuning').value]:tuning;
@@ -156,7 +189,7 @@ function rebuild(){
 // Count the band's pulse into bars, with the time signature picked (or found) and the bar lines
 // moved as asked. The tab, the MIDI file and the band's drums all use these bars.
 function countBars(){
-  grid=barGrid(beats.analysis,beats.track,Math.max(original.duration,beats.warp(original.duration)),{meter:el('meter').value,shift:barShift});
+  grid=barGrid(beats.analysis,beats.track,Math.max(original.duration,beats.warp(original.duration)),{meter:el('meter').value,shift:barShift,hint:el('song-use').checked?songHint?.meter:undefined});
   el('meter').options[0].text='Auto · '+grid.found;
   el('tempo').textContent=grid.sig+' · ≈ '+grid.bpm+' BPM'+(grid.meter.beat===3?' (dotted quarter)':'');
   el('sheet-meter').value=el('meter').value;
@@ -168,6 +201,7 @@ function drawSheet(){
   const choice=el('sheet-key').value;
   const [tonic,mode]=choice==='auto'?[]:choice.split(' ');
   score=buildScore(notes,retime(grid,beats.unwarp),{chords:heavy.chords,tune:heavy.melody,title:el('title').textContent||'Transcription',
+    keyHint:el('song-use').checked?songHint?.key:undefined,
     key:choice==='auto'?'auto':{tonic:+tonic,mode},pedal:el('sheet-pedal').checked,dynamics:el('sheet-dynamics').checked,chordSymbols:el('sheet-chords').checked});
   scoreXML=toMusicXML(score,{date:new Date().toISOString().slice(0,10)});
   scoreAudio=null;scoreReading=null;
@@ -426,7 +460,7 @@ async function checkProducer(){
     const response=await fetch('/api/producer',{cache:'no-store'});
     if(!response.ok)throw Error();
     producer=await response.json();
-    el('invite-row').hidden=!producer.invite;
+    el('song-auth').hidden=el('invite-row').hidden=!producer.invite;
     el('ai-state').textContent=producer.enabled?'Ready · '+producer.model:'Set OPENAI_API_KEY in .env (and invite codes on a hosted copy), then restart the server.';
   }catch{
     producer=null;
@@ -655,3 +689,52 @@ const saveAs=(data,name,type)=>{
 el('musicxml').onclick=()=>{if(scoreXML)saveAs(scoreXML,el('title').textContent+'-piano.musicxml','application/vnd.recordare.musicxml+xml')};
 el('piano-midi').onclick=()=>{if(score)saveAs(midi([notes],score.grid,0),el('title').textContent+'-piano.mid','audio/midi')};
 el('print').onclick=()=>sheet.print(el('title').textContent);
+
+async function songRequest(task,title,extra={}){
+  const headers={'Content-Type':'application/json','X-Formant-Invite':el('song-code').value.trim()};
+  const response=await fetch('/api/producer',{method:'POST',headers,signal:AbortSignal.timeout(65000),
+    body:JSON.stringify({task,title,confirmed:true,...extra})});
+  if(!response.ok)throw Error(response.status===401?'Check your invite code.':response.status===429?'Invite allowance exhausted.':'Luna unavailable.');
+  return response.json();
+}
+async function reviewSong(title,context){
+  // Keep adjacent attacks together in six excerpts, even on a five-minute recording.
+  const sample=notes.length<=240?notes:Array.from({length:6},(_,i)=>{
+    const start=Math.round(i*(notes.length-40)/5);
+    return notes.slice(start,start+40);
+  }).flat();
+  const events=sample.map(n=>[Math.round(n.time*1000),n.pitch,Math.round(n.duration*1000),
+    Math.round(100*Math.min(1,Math.max(0,n.level??.5)))]);
+  const detected={meter:grid.sig,bpm:grid.bpm,key:findKey(notes).name};
+  const review=await songRequest('review',title,{context,detected,events});
+  for(const check of review.checks){
+    const time=sample[check.event].time;
+    const button=document.createElement('button');
+    button.textContent=stamp(time)+' · '+check.reason;
+    button.onclick=()=>jump(time);
+    el('song-checks').append(button);
+  }
+  return review;
+}
+el('song-use').onchange=()=>{barShift=0;recount()};
+
+const capturedFiles=new WeakSet();
+let capturing=false;
+setupYoutube(el,{
+  begin(){
+    if(busy||capturing)return false;
+    if(el('song-guide').checked&&!el('song-title').value.trim()){
+      el('song-title').focus();
+      throw Error('Enter a song title below or disable Luna guidance.');
+    }
+    stop();
+    capturing=true;
+    for(const id of ['demo','pick','ai','model','song-title','song-guide','song-code'])el(id).disabled=true;
+    return true;
+  },
+  end(file){
+    capturing=false;
+    for(const id of ['demo','pick','ai','model','song-title','song-guide','song-code'])el(id).disabled=false;
+    if(file){capturedFiles.add(file);load(file)}
+  }
+});
