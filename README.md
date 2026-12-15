@@ -224,16 +224,114 @@ The tracker compares candidate beat sequences across the recording and penalizes
 ### Transcribe
 
 Open /transcribe.html with npm run dev or open dist/Transcribe.html after npm run build.
-Drop a solo piano file (up to 300 MB and five minutes). Basic Pitch runs in the browser
-using code from esm.sh and weights from jsDelivr. Uncheck AI before import to avoid
-downloads. The spectral fallback is less reliable with sustain, overtones and room noise.
+Drop a solo piano file (up to 300 MB and five minutes). An AI model hears the notes in the
+browser (src/note-models.js), chosen under **Model**:
+
+- **Piano · Onsets and Frames** (the default; Magenta.js from esm.sh, the MAESTRO-trained
+  checkpoint from Google's storage). It hears only the piano and reports far fewer notes that
+  were never played. On the original test pieces rendered on a sampled grand, 0.95 to 0.99 of its
+  notes match what was played (same key, onset within 50 ms), against 0.78 to 0.82 for Basic
+  Pitch, whose extra notes are mostly overtones an octave or a twelfth above a held note and
+  re-strikes of it. It takes about a fifth of the recording's length to run.
+- **Any instrument · Basic Pitch** (Spotify; code from esm.sh, weights from jsDelivr). Faster,
+  and it hears other instruments.
+
+Changing the model hears the same recording again. Each run has a Web Worker of its own
+(src/transcriber-worker.js), ended when it is done: the two models bring different versions of
+TensorFlow.js, and in one page the second runs on the first one's engine and gives wrong pitches
+or fails. Basic Pitch's audio is padded with a moment of silence where its 2-second windows would
+number one past a multiple of 16 (17, 33, 49…), a count its WebGL concat cannot compile. Opened
+from Finder, the page cannot start a worker: the model runs on the page, and changing it needs a
+reload. Uncheck AI before import to avoid downloads. The spectral fallback is less reliable with
+sustain, overtones and room noise.
 The importer also handles Apple QuickTime AAC-LC sample tables if native decoding fails.
 
 Compare Both with Original before exporting. Faithful tries up to six notes per attack,
 Fingerstyle prioritizes the outer voices, Melody takes the highest simultaneous pitch,
 and Rhythm plays estimated triads at strong attacks. Notes may change octave or be omitted
-to fit the selected reach. Easy limits frets to 0–5. Text tabs show attacks at equal
-spacing. MIDI and WAV carry the timing. The mode and four-beat chord estimates are guides.
+to fit the selected reach. Easy limits frets to 0–5. The mode and four-beat chord estimates are guides.
+
+#### Piano score
+
+Under the import, **Piano score** engraves the recording as piano sheet music on a grand staff
+(src/score.js builds it, src/musicxml.js writes it as MusicXML 4.0, src/sheet.js draws it with
+Verovio, downloaded on first use from jsDelivr like Basic Pitch).
+
+- **On the pianist's beat.** The bars are the tab's bars, but each beat is moved onto the attack
+  the pianist meant for it (a bass note, a loud chord, the tune), at a cost for every change of
+  pace, so rubato is followed. Each beat is then divided in twos, fours or eights, or in triplets
+  and sextuplets (in 6/8 and 12/8: threes, sixes, or duplets), choosing the simplest division that
+  fits and keeping triplets together from beat to beat. Swung eighths are written straight under
+  a **Swing** marking. Every bar after the pickup is a whole bar: where the band's count drops or
+  adds a pulse, the bars around it are spaced evenly rather than written as a bar of 7/8.
+- **Theory conventions.** The key comes from the Krumhansl–Kessler profiles, with the bass and
+  the last notes counting most, and a new key signature (after a double bar) only where another
+  key holds for about eight bars. Notes are spelled on the line of fifths: each chord's notes
+  together, near the key and what was just played, agreeing with the estimated harmony (G♯ in an
+  E major chord in C, A♭ in F minor), the raised sixth and seventh in minor keys, and a chromatic
+  note in a line as a step to where it goes (sharps rising, flats falling). Accidentals last to the
+  bar line on their staff and octave, a tied note carries its own, and a courtesy sign follows a
+  bar that changed the note. Note values show the beats: nothing crosses the middle of a bar of
+  four except from beat one (and the quarter–half–quarter syncopation), no dotted rests in simple
+  time, rests in whole beats, beams by the beat (four eighths over half a bar of four), dotted
+  quarters in 6/8.
+- **Hands and voices.** Each attack is cut between the hands for the whole piece at once: each
+  hand within a tenth and five notes, near its register and where it just was, the tune in the
+  right hand. A tune note held while softer notes move under it gets its own voice, stems up,
+  over the inner voice, stems down. The left hand moves to the treble clef where it plays high
+  for a bar or more; 8va and 8vb lines replace long ladders of ledger lines.
+- **Expression.** An Italian tempo word and metronome mark (with *rubato* where the beat varies),
+  *rit.* and *a tempo*, fermatas on held beats and the last chord, dynamics from how loud each bar
+  is played against the piece, with hairpins where it grows or fades, pedal brackets changed at
+  each change of harmony where the left hand rings on, phrase slurs over the tune, rolled chords
+  and grace notes. **Pedal**, **Dynamics** and **Chord symbols** turn these on and off; **Key**,
+  **Time** and the bar-line buttons override what was found.
+- **Listen and follow.** **Listen to score** plays exactly what is written, on an acoustic grand
+  (FluidR3, from the same host as the guitar samples; a small synthesized piano offline), on the
+  pianist's beat, so **Listen to → Score and original** plays the two together. The notes light
+  up as they sound; tap one to play from there. **Play recording** plays the original under the
+  score.
+- **Export.** **MusicXML ↓** opens in MuseScore, Sibelius, Finale and Dorico. **Piano MIDI ↓** is
+  written on the score's bars. **Print / PDF** lays the score out on A4 pages.
+
+The score is only as good as what the model hears: a close, quiet recording of a good piano
+gives far cleaner notes than a phone across a room. It has been checked on original test pieces
+modelled on a minor-key waltz and a lyrical 4/4 ballad (tests/score.test.mjs) and on the two real
+recordings below, not yet against a published score by a pianist.
+
+#### Bars, chords and techniques in the tab
+
+The tab is laid out in bars (src/tab.js). The band's pulse from src/heavy.js is counted into
+bars of 4/4, 3/4, 6/8 or 12/8, whichever fits how the piece leans: chord changes, held bass
+notes, the tune's long notes and how busy the left hand is on each pulse. A pickup before the
+first downbeat is a short first bar. Where the band's pulse rests for a few seconds, the rest is
+counted through at the tempo either side, taking the count (within a quarter) that keeps beat one
+where the music comes back. A stretch with no clear lean keeps counting from the one before it.
+Inside a stretch, beat one moves only where the music leans clearly another way for several bars
+in a row (as when the band carries its pulse through a pause a pulse or two short); the bar line
+then moves at the longest gap between pulses nearby, leaving one bar of another length.
+**Time** shows what was found (**Auto · 6/8**) and can set the count by hand; **◂ Bar lines**
+and **Bar lines ▸** move every bar line by one pulse when beat one sits in the wrong place. Both
+redraw the tab and the MIDI file, and for the band cover they also move the drums, which render
+again.
+
+Each bar has a column per pulse, or two where a note falls between pulses, and the chord names
+from the band's chords sit over the columns where they change. Columns follow playback and seek
+when tapped. The lead marks how each note is played, as the rig plays it: `h` hammer-on, `p`
+pull-off, `/` and `\` slides, `b` a bend up to the fret shown, `~` vibrato, and the rhythm guitar
+marks palm-muted chugs on a `PM` line. A hammer-on, slide or bend stays on the string of the note
+before it; where it cannot (out of reach, or a slide or bend from an open string) the note is
+picked. A held note with vibrato is fretted rather than played on an open string. The other
+arrangements keep the pianist's timing, so their bars are moved back onto the recording's clock.
+
+**Tab ↓** writes the same bars as text, about 78 characters a line, each line headed by its first
+bar's number, with the time signature, tempo and the marks used at the top. **MIDI ↓** is
+written on the bars: a time signature (with the pickup as its own short bar) and a tempo for every
+pulse, so it plays in time with the recording and a sequencer or notation program shows the same
+bars as the tab. It uses the General MIDI clean, overdriven or distortion guitar nearest the rig.
+The bars are estimates: they have been checked on synthetic pieces in 4/4, 3/4 and 6/8 and on
+two real piano recordings, one counted in 6/8 and one in 4/4, with no score to compare against.
+They are only as good as the band's beat; where the band drifts from the recording, so do they.
 
 Optional title matching works only on the local development server. Configure ACR_HOST
 (e.g. identify-eu-west-1.acrcloud.com), ACR_KEY and ACR_SECRET in .env and restart.
@@ -256,6 +354,45 @@ the small level differences between two decodes of the same recording: the same 
 the same lead. The rhythm guitar and the
 drums pick where the pianist's left hand plays, so they follow rubato. The lead slides, hammers,
 bends and adds vibrato on held notes.
+
+The drums play on the same bars as the tab, with a groove written for each count, in eighth notes
+from beat one. Half time is the spacious one, backbeat twice as busy, double a double kick under
+the half-time snare and blast a blast beat:
+
+| Count | Half time | Backbeat | Double | Blast |
+|---|---|---|---|---|
+| 4/4 | kick 1 and 4, snare on 3, hats on the beats | kick 1, 3 and the "and" of 3, snare 2 and 4, hats on eighths | kick on eighths, snare on 3, ride on the beats | kick and snare alternating on eighths, ride on eighths |
+| 3/4 | kick 1, snare 3, hats on the beats | kick 1 and the "and" of 2, snare 2 and 3, hats on eighths | kick on eighths, snare 3, ride on the beats | as in 4/4 |
+| 6/8 | kick 1, snare 2, hats on the beats | kick on eighths 1 and 3, snare 2, hats on eighths | kick on eighths, snare 2, ride on the beats | as in 4/4 |
+| 12/8 | kick 1 and 4, snare 3, hats on the beats | kick 1, 3 and the last eighth of 3, snare 2 and 4, hats on eighths | kick on eighths, snare 3, ride on the beats | as in 4/4 |
+
+The groove plays only where the rhythm guitar has its beats, so it rests with the band. On a
+pulse of eighths or sixteenths every groove hit lands on one of the guitar's strokes; on a pulse
+of quarter notes the eighths in between fall halfway between two strokes (backbeat hats, the
+double kick, the blast's snare and ride). Where the left hand rests in a section that still
+plays, the guitar and the drums both keep the pulse the bars are counted on through the rest.
+Numbers in the table are beats (dotted quarters in 6/8 and 12/8).
+
+Fills mark the phrases, counted in whole bars from the start of each section (a pickup is not
+counted):
+
+- **Every eighth bar**, and the last bar of a section when the next one has drums, ends in a long
+  fill: the last two beats, which in 6/8 is the whole bar.
+- **Every fourth bar** ends in a short fill, the last beat, from intensity 3 up.
+- A fill runs down the kit, snare to high, middle and floor tom, getting louder, with the kick on
+  each beat under it. From intensity 4, or under a double kick or a blast, it is in sixteenths;
+  those fall between the guitar's strokes.
+- At intensity 1 or 2 only the long fills play, as a single beat of snare.
+- A fill one bar before another gives way to it. A fill ends where the section changes, even
+  mid-bar, and less than a beat of one is left out.
+- Crashes open the bar after a fill, a section that follows drums or comes in at intensity 3 or
+  more, and at intensity 5 each downbeat where the chord changes. The hat or ride steps aside on
+  a crash.
+
+The toms come from the same recorded acoustic kit as the kick, snare and hat (synthesized at the
+same pitches if they cannot load), and the drummer on the stage hits them. The 3/4, 6/8 and 12/8
+grooves and all the fills have been checked for where each hit falls, in tests and on the one
+real piece in 6/8, but not yet by ear.
 
 **Sound** picks a starting point, each a rig, a lead feel, a mix and its own way of building
 the parts: **High-gain metal** (palm-muted chugs building to tremolo), **Chorused clean · 80s
@@ -283,8 +420,9 @@ melody up and down the neck, the drummer's sticks land on the real kicks, snares
 and the lights pulse with the drums and build with each section.
 
 **Produce with AI** sends one paid request to /api/producer (server/producer.js, the same model
-as the Session Band arranger). It carries the title, tempo, key and, per section, the chords,
-melody range and left-hand activity: no audio and no notes. The model returns the amp and
+as the Session Band arranger). It carries the title, tempo, key, the time signature the tab
+counts in and, per section, the chords, melody range and left-hand activity: no audio and no
+notes. The model returns the amp and
 pedals, lead feel, levels, tuning and a part for every section through a strict JSON schema.
 Name a sound in the request and it is matched with these controls: "make it sound like Purple
 Rain" comes back as the clean channel with chorus and a big reverb over arpeggios, "a Smashing

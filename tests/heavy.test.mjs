@@ -166,7 +166,8 @@ test('rhythm guitar, bass and drums share the same beats',()=>{
   const a=analyze(piece(),20);
   const {rhythm,bass,drums}=perform(a,a.sections.map(s=>({rhythm:'chug',lead:'rest',drums:s.busy?'double':'off',intensity:4})));
   const beats=bass.map(b=>b.time);
-  for(const d of drums)assert.ok(beats.some(t=>Math.abs(t-d.time)<1e-9),'drum at '+d.time);
+  // The groove plays on the shared beats; only a fill adds sixteenths between them.
+  for(const d of drums.filter(d=>!d.fill))assert.ok(beats.some(t=>Math.abs(t-d.time)<1e-9),'drum at '+d.time);
   for(const r of rhythm)assert.ok(beats.some(t=>Math.abs(t-r.time)<1e-9));
   const gaps=beats.slice(1).map((t,i)=>t-beats[i]).filter(g=>g<1);
   assert.ok(gaps.every(g=>g>.2),gaps.join(' '));

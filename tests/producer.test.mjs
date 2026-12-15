@@ -99,3 +99,14 @@ test('the rig schema has the clean channel and the pedals, and the clean parts',
   for(const k of ['fuzz','chorus','speed'])assert.deepEqual([rig.properties[k].type,rig.properties[k].minimum,rig.properties[k].maximum],['integer',0,10]);
   for(const part of ['strum','arpeggio'])assert.ok(properties.sections.items.properties.rhythm.enum.includes(part));
 });
+test('the time signature the tab counts in reaches the model, and only one it can play',async()=>{
+  let calls=0,sent;
+  const send=async(_,options)=>{calls++;sent=JSON.parse(options.body);return provider(plan)};
+  for(const meter of ['5/4','6/8 ',68,null])
+    assert.equal((await produce(request({...input,meter}),env,send)).status,400,String(meter));
+  assert.equal(calls,0);
+  assert.equal((await produce(request({...input,meter:'6/8'}),env,send)).status,200);
+  const user=JSON.parse(sent.messages[1].content);
+  assert.equal(user.meter,'6/8');
+  assert.match(sent.messages[0].content,/meter/);
+});

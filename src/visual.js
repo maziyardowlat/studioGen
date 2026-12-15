@@ -20,7 +20,7 @@ export function rollRange(notes){
 export function prepareStage(show,sections=[]){
   const times=list=>list.map(e=>e.time);
   const drums={};
-  for(const voice of ['kick','snare','hat','ride','crash'])drums[voice]=show.drums.filter(d=>d.voice===voice).map(d=>d.time);
+  for(const voice of ['kick','snare','hat','ride','crash','tom-high','tom-mid','tom-low'])drums[voice]=show.drums.filter(d=>d.voice===voice).map(d=>d.time);
   return {
     rhythm:show.rhythm.map(r=>({time:r.time,end:r.time+r.duration,open:r.mute<.5,up:r.up,root:r.pitches[0]})),
     lead:show.lead.map(n=>({time:n.time,end:n.time+n.duration,pitch:n.pitch,vibrato:n.vibrato||0})),
@@ -291,7 +291,10 @@ export function createRolls(pianoCanvas,bandCanvas){
       return {x:target[0],y:target[1]-lift*H*.08,lift};
     };
     const hat=[dx+W*.075,H*.56],crashAt=[dx+W*.095,H*.42],ride=[dx-W*.1,H*.46],snareAt=[dx+W*.03,H*.6];
-    const right=stick([['hat',hat],['crash',crashAt],['ride',ride]],hat),left=stick([['snare',snareAt]],snareAt);
+    // Toms: the high one by the hat, the middle one by the ride, the floor tom low beside it.
+    const toms=[['tom-high',[dx+W*.035,H*.55],W*.025],['tom-mid',[dx-W*.035,H*.55],W*.025],['tom-low',[dx-W*.075,H*.63],W*.032]];
+    const right=stick([['hat',hat],['crash',crashAt],['ride',ride],['tom-high',toms[0][1]]],hat);
+    const left=stick([['snare',snareAt],['tom-mid',toms[1][1]],['tom-low',toms[2][1]]],snareAt);
     const bob=H*.012*snare,du=H*.5,dhx=dx+du*.012*Math.max(snare,kick),dhy=H*.4+bob;
     stageBacklit(g,'#efe6cc',.35+.6*Math.max(snare,kick)*level/1,glow=>{
       g.fillStyle=ink;g.strokeStyle=ink;
@@ -325,8 +328,12 @@ export function createRolls(pianoCanvas,bandCanvas){
     g.strokeStyle=stageRGBA('#d6ed9b',.18+.7*kick*level);g.lineWidth=2;g.shadowColor='#d6ed9b';g.shadowBlur=16*kick;
     g.beginPath();g.arc(dx,riser-H*.075,kickR-2,0,Math.PI*2);g.stroke();g.shadowBlur=0;
     g.fillStyle='#181c18';
-    for(const [x,y,r] of [[dx-W*.035,H*.55,W*.025],[dx+W*.035,H*.55,W*.025],[snareAt[0],snareAt[1],W*.028]]){g.beginPath();g.ellipse(x,y,r,r*.3,0,0,Math.PI*2);g.fill()}
+    for(const [x,y,r] of [...toms.map(([,at,r])=>[...at,r]),[snareAt[0],snareAt[1],W*.028]]){g.beginPath();g.ellipse(x,y,r,r*.3,0,0,Math.PI*2);g.fill()}
     g.fillStyle=stageRGBA('#efe6cc',.1+.5*snare);g.beginPath();g.ellipse(snareAt[0],snareAt[1]-1,W*.028,W*.028*.3,0,0,Math.PI*2);g.fill();
+    for(const [voice,[x,y],r] of toms){
+      const hit=pulse(s.drums[voice]?.since??Infinity,.18);
+      if(hit>.02){g.fillStyle=stageRGBA('#efe6cc',.5*hit);g.beginPath();g.ellipse(x,y-1,r,r*.3,0,0,Math.PI*2);g.fill()}
+    }
     // Guitarists and bassist.
     const age=s.drums.kick.since;
     const beat=age<.46?Math.sin(Math.PI*age/.46)*level:0;

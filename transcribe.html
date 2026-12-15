@@ -6,9 +6,16 @@ section+section{margin-top:16px}
 .row{flex-wrap:wrap}
 .row label{min-width:114px}
 #strip{display:flex;overflow-x:auto;padding:8px 0 14px}
-#strip button,#keys{white-space:pre;font:15px/26px monospace;padding:5px 0;border:0;border-radius:0;background:transparent;color:#edefe7}
-#strip button:hover,#strip button.current{background:var(--lime);color:#121512;border-radius:6px}
+#strip .bar{display:flex;flex:none}
+#strip .slot,#strip .barline,#keys{white-space:pre;font:15px/26px monospace;padding:5px 0;margin:0;border:0;border-radius:0;background:transparent;color:#edefe7}
+#strip button.slot:hover,#strip button.slot.current{background:var(--lime);color:#121512;border-radius:6px}
+#strip .chord{color:var(--lime);font-weight:600}
+#strip button.slot:hover .chord,#strip button.slot.current .chord{color:#121512}
+#strip .barline{color:#69745c}
 #keys{color:var(--lime);padding-right:10px}
+#bars-row{align-items:end;margin:6px 0 0}
+#bars-row button{width:auto;margin:0;padding:7px 11px;font-size:13px}
+#bars-row small{color:#9aa293;padding-bottom:8px}
 .neck{display:flex;align-items:center}
 #strip{flex:1}
 #chords{max-height:65px;overflow:auto;word-spacing:10px}
@@ -51,16 +58,28 @@ nav a{font:14px system-ui;letter-spacing:0}
 .view figcaption i b{display:inline-block;width:8px;height:8px;border-radius:2px;margin:0 4px 0 6px;vertical-align:0}
 .view canvas,.view video{display:block;width:100%;aspect-ratio:16/9;height:auto;margin:0;border-radius:6px;background:#0b0d0b;object-fit:contain}
 #band-pane[hidden],.view [hidden],.view figcaption i[hidden]{display:none}
+#sheet .row{align-items:end}
+#sheet .row button{width:auto;margin:0;padding:7px 11px;font-size:13px}
+#sheet .row label.follow{min-width:0;margin:0;padding-bottom:8px}
+#sheet-head strong{font:24px Georgia}
+#sheet select{min-width:150px}
+#sheet-info{color:#9aa293}
+#paper{background:#fbfaf6;color:#111;border-radius:10px;margin:10px 0 6px;min-height:120px;max-height:80vh;overflow:auto;padding:4px}
+#paper svg{display:block;margin:0 auto;max-width:100%;height:auto}
+#paper g.note,#paper g.chord{cursor:pointer}
+#paper g.playing,#paper g.playing *{fill:#2e7d32;stroke:#2e7d32;color:#2e7d32}
+#sheet-status{color:#9aa293}
 </style></head>
 <body><main>
 <header><a href="/">formant<span>.</span></a><button id="record-demo" aria-pressed="false" aria-describedby="record-hint">Record demo</button><nav><a href="/session.html">Session Band ↗</a></nav></header>
 <div class="demo-info"><span id="record-hint" role="status">Choose this tab, then press Play to record the visible page and selected mix. No microphone.</span> <a id="demo-download" hidden></a></div>
 <h1>Transcribe<span>.</span></h1>
-<p>Turn a piano performance into guitar tab. Start with a clear solo recording.</p>
+<p>Turn a piano performance into piano sheet music and guitar tab. Start with a clear solo recording.</p>
 <section id="drop">
 <div class="row"><strong id="name">Drop audio or video here</strong><button id="demo">Try piano demo</button><button id="pick" aria-controls="file">Import recording</button><input id="file" type="file" accept="audio/*,video/*,.mov,.m4a"></div>
 <p>MOV, MP4, M4A, MP3 or WAV · 5 minutes · 300 MB</p>
-<label class="follow"><input type="checkbox" id="ai" checked>Use Basic Pitch AI on this device. Downloads the model and code on demand.</label>
+<label class="follow"><input type="checkbox" id="ai" checked>Hear the notes with AI on this device. Downloads the model and code on demand.</label>
+<label class="follow" id="model-row">Model<select id="model" style="width:auto;margin:0"><option value="piano">Piano · Onsets and Frames (Magenta)</option><option value="basic">Any instrument · Basic Pitch (Spotify)</option></select></label>
 <output id="status" role="status">Audio stays here unless you choose song identification.</output>
 </section>
 <section id="results" hidden>
@@ -70,12 +89,26 @@ nav a{font:14px system-ui;letter-spacing:0}
 <p>Send up to 10 seconds from the playhead to ACRCloud. Requires a configured local server. Covers can return an incorrect match.</p>
 <button id="identify">Send excerpt and look up title</button> <output id="match"></output></details>
 </section>
+<section id="sheet" hidden>
+<div class="row" id="sheet-head"><strong>Piano score</strong><small id="sheet-info"></small></div>
+<div class="row">
+<label>Key<select id="sheet-key"><option value="auto">Auto</option></select></label>
+<label>Time<select id="sheet-meter"><option value="auto">Auto</option><option>4/4</option><option>3/4</option><option>6/8</option><option>12/8</option></select></label>
+<button id="sheet-back" title="Move every bar line one pulse earlier">◂ Bar lines</button><button id="sheet-on" title="Move every bar line one pulse later">Bar lines ▸</button>
+<label class="follow"><input type="checkbox" id="sheet-pedal" checked>Pedal</label>
+<label class="follow"><input type="checkbox" id="sheet-dynamics" checked>Dynamics</label>
+<label class="follow"><input type="checkbox" id="sheet-chords">Chord symbols</label>
+</div>
+<div id="paper" aria-label="Piano score. Tap a note to play from there."></div>
+<div class="row"><button id="score-listen" class="primary">Listen to score</button><button id="sheet-play">Play recording</button><button id="musicxml">MusicXML ↓</button><button id="piano-midi">Piano MIDI ↓</button><button id="print">Print / PDF</button></div>
+<p id="sheet-status" role="status">The notes follow the pianist's own beat. Tap a note to play from there. MusicXML opens in MuseScore, Sibelius, Finale and Dorico.</p>
+</section>
 <section id="editor" hidden>
 <div class="row">
 <label>Arrangement<select id="style"><option value="Heavy" selected>Band cover · AI rig</option><option value="Smooth">Smooth electric</option><option>Fingerstyle</option><option>Faithful</option><option>Melody</option><option>Rhythm</option></select></label>
 <label>Reach<select id="reach"><option>Standard</option><option>Easy</option></select></label>
 <label>Capo<select id="capo"><option value="0">None</option></select></label>
-<label>Listen to<select id="mix"><option>Guitar</option><option>Original</option><option>Both</option></select></label>
+<label>Listen to<select id="mix"><option>Guitar</option><option>Original</option><option>Both</option><option value="Score">Piano score</option><option value="Score+Original">Score and original</option></select></label>
 </div>
 <div class="row" id="clean">
 <label>Electric guitar<select id="voice"><option>Clean samples</option><option>Local pickup</option></select></label>
@@ -88,6 +121,7 @@ nav a{font:14px system-ui;letter-spacing:0}
 <figure class="view"><figcaption>Your recording <i id="roll-key" hidden><b style="background:#d6ed9b"></b>tune<b style="background:#86a08d"></b>left hand</i></figcaption><video id="film" muted playsinline preload="auto" hidden aria-label="Your video, in sync with playback"></video><canvas id="piano-roll" role="img" aria-label="Piano roll of the recording, scrolling with playback"></canvas></figure>
 <figure class="view" id="band-pane" hidden><figcaption>The band · playing your arrangement</figcaption><canvas id="band-roll" role="img" aria-label="Two guitarists, a bassist and a drummer playing the arrangement"></canvas></figure>
 </div>
+<div class="row" id="bars-row"><label>Time<select id="meter"><option value="auto">Auto</option><option>4/4</option><option>3/4</option><option>6/8</option><option>12/8</option></select></label><button id="bar-back" title="Move every bar line one pulse earlier">◂ Bar lines</button><button id="bar-on" title="Move every bar line one pulse later">Bar lines ▸</button><small>Bars and chords are estimated from the band's beat. The band's drums play on these bars.</small></div>
 <div class="neck"><div id="keys">e<br>B<br>G<br>D<br>A<br>E</div><div id="strip" aria-label="Tab positions"></div></div>
 <p id="info"></p><p><span id="suggestion"></span> <output id="tone"></output></p>
 <div class="row"><button id="tab">Tab ↓</button><button id="midi">MIDI ↓</button><button id="wav">Guitar WAV ↓</button></div>

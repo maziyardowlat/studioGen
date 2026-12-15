@@ -3,6 +3,7 @@
 // sections that a plan (automatic, edited by hand or written by the AI producer) assigns parts to.
 // Pure data: amp.js turns the performance into sound.
 import {noteLabel} from './band.js';
+import {position,barGrid} from './tab.js';
 
 // Strum and arpeggio play full chords, for clean and chorused tones; the rest are power chords.
 export const RHYTHMS=['rest','sustain','chug','drive','gallop','tremolo','strum','arpeggio'];
@@ -159,10 +160,72 @@ export function pulse(accompaniment,melody){
   for(const source of [leftHand(accompaniment),accompaniment,melody]){
     const times=attacks(source);
     const gaps=times.slice(1).map((t,i)=>t-times[i]).filter(g=>g>=.12 && g<=.75);
-    if(gaps.length>=4)return median(gaps);
+    if(gaps.length>=4)return supportedPulse([...accompaniment,...melody],median(gaps));
   }
   return .5;
 }
+// How steadily the attacks keep a pulse, from 0 (anywhere) to 1 (every one on it): five seconds
+// at a time, each free to run up to 5% quicker or slower, so a pianist's push and pull counts
+// little against it.
+function keeping(events,pulse,bend=.05){
+  let sum=0,total=0;
+  for(let from=0;from<events.at(-1).time;from+=2.5){
+    const near=events.filter(e=>e.time>=from && e.time<from+5);
+    if(near.length<5)continue;
+    const weight=near.reduce((s,e)=>s+e.weight,0);
+    let best=0;
+    for(let k=-3;k<=3;k++){
+      const turn=2*Math.PI/(pulse*(1+bend*k/3));
+      let x=0,y=0;
+      for(const e of near){x+=e.weight*Math.cos(turn*e.time);y+=e.weight*Math.sin(turn*e.time)}
+      best=Math.max(best,Math.hypot(x,y)/weight);
+    }
+    sum+=best*weight;total+=weight;
+  }
+  return total?sum/total:0;
+}
+// The attacks, each weighed by how loud, long and low it is.
+function weighed(notes){
+  const events=[];
+  for(const n of [...notes].sort((a,b)=>a.time-b.time)){
+    const weight=n.level*(.4+.6*Math.min(1,n.duration/.5))*(n.pitch<55?1.5:1),last=events.at(-1);
+    if(last && n.time-last.time<.05)last.weight=Math.min(3,last.weight+weight);
+    else events.push({time:n.time,weight});
+  }
+  return events;
+}
+// How close the attacks land to the pulses of a track: 1 all on them, 0 anywhere, below 0 between.
+function landing(events,times){
+  let sum=0,total=0;
+  for(const e of events){
+    if(e.time<times[0] || e.time>times.at(-1))continue;
+    sum+=e.weight*Math.cos(2*Math.PI*position(times,e.time));total+=e.weight;
+  }
+  return total?sum/total:0;
+}
+// The usual gap between left-hand notes is the pulse where the left hand runs evenly. Where it
+// plays a broken rhythm (a riff of long and short notes), the usual gap can fall between two
+// counts, and a few notes heard differently move it from half the tempo to twice it. So the gap
+// stands only if the piece keeps it nearly as steadily as the eighth note it keeps best.
+function supportedPulse(notes,gap){
+  const events=weighed(notes);
+  if(events.length<16)return gap;
+  let best=gap,top=0;
+  // Eighths from 67 to 150 quarters a minute, the middle of that range a little likelier.
+  for(let p=.2;p<=.45;p*=1.015){
+    const value=keeping(events,p)*Math.exp(-(Math.log(p/.29)**2)/(2*PACE**2));
+    if(value>top){top=value;best=p}
+  }
+  if(keeping(events,gap)>=KEPT*keeping(events,best))return gap;
+  // With that much give, periods close together fit about alike: held strictly, one fits best.
+  let exact=best,most=0;
+  for(let p=best*.94;p<=best*1.06;p*=1.005){
+    const value=keeping(events,p,0);
+    if(value>most){most=value;exact=p}
+  }
+  return exact;
+}
+const PACE=.45,KEPT=.75;
 
 // Major and minor triads over short windows, smoothed so one passing note cannot flip the
 // chord (a Viterbi path with a cost for every change). The lowest note counts as a hint.
@@ -395,11 +458,13 @@ function voicing(root,tuning){
 }
 
 // Turn the plan into what each guitar plays. Times are the piano's own, so the guitars sit on
-// the recording even when the tempo drifts.
-export function perform(source,plan,{feel=FEEL,tuning=source.tuning,rig}={}){
+// the recording even when the tempo drifts. bars are the tab's bars (barGrid in tab.js) on the
+// same steady pulse; without them the drums count the bars found in the piece.
+export function perform(source,plan,{feel=FEEL,tuning=source.tuning,rig,bars}={}){
   const full=fullChords(rig);
   // One steady pulse for the whole piece, shared by every part, with the piece moved onto it.
-  const {analysis,track}=steady(source);
+  const {analysis,track,warp}=steady(source);
+  const grid=bars??barGrid(analysis,track,warp(source.duration??analysis.duration??0));
   const {beat}=analysis;
   const rhythm=[],bass=[],leadLine=[],drums=[];
   // Chord changes move onto the nearest beat, so a change heard a few milliseconds after the
@@ -408,11 +473,17 @@ export function perform(source,plan,{feel=FEEL,tuning=source.tuning,rig}={}){
   const all=[...analysis.melody,...analysis.accompaniment];
   analysis.sections.forEach((s,i)=>{
     const part=plan[i],scale=.5+.1*part.intensity;
-    // Where to pick: the pulse, or a steady one from the section start when the left hand rests.
+    // Where to pick: the pulse, or where the left hand rests, the pulse the bars are counted on
+    // through the rest (so the drums keep the same beats), or failing that a steady one from the
+    // section start.
     let hits=track.filter(p=>p.time>=s.start-.03 && p.time<s.end-.05);
     if(hits.length<2 && part.rhythm!=='sustain'){
       hits=[];
-      for(let t=s.start,k=0;t<s.end-.05;t+=beat,k++)hits.push({time:t,count:k});
+      grid.times.forEach((time,count)=>{if(time>=s.start-.03 && time<s.end-.05)hits.push({time,count})});
+      if(hits.length<2){
+        hits=[];
+        for(let t=s.start,k=0;t<s.end-.05;t+=beat,k++)hits.push({time:t,count:k});
+      }
     }
     const counts=hits.map(h=>h.count);
     hits=hits.map(h=>h.time);
@@ -477,7 +548,8 @@ export function perform(source,plan,{feel=FEEL,tuning=source.tuning,rig}={}){
         mute,up:Boolean(st.up),level:scale*(st.open && !st.tremolo?1:st.up?.8:.9)});
       if(st.main)bass.push({time:st.time,duration:Math.max(.05,st.end-st.time),pitch:root-12,level:scale*.9,mute:mute>.5?.5:0});
     }
-    drums.push(...drumPart(hits,counts,part,chordList,i>0 && plan[i-1].drums!=='off' || part.intensity>=4));
+    const before=i>0 && plan[i-1]?.drums!=='off',after=i+1<analysis.sections.length && plan[i+1]?.drums!=='off';
+    drums.push(...drumPart(grid,s,hits,part,chordList,beat,{entering:before || part.intensity>=4,fillIn:before,fillOut:after}));
     if(part.lead==='rest')return;
     const line=analysis.melody.filter(n=>n.time>=s.start && n.time<s.end);
     const mid=median(line.map(n=>n.pitch));
@@ -559,6 +631,40 @@ export function pulseTrack(onsets,beat,{smooth=true,strong=[],bend=.08}={}){
 // each passage (the bare intro, the band) getting its own. Everything the band plays, the lead
 // included, is moved onto that steadier time, and each big beat is split into even pulses.
 // Where there is no clear tune, the left hand's own pulse is used as played.
+// How many notes fall on a pulse (or halfway between two) of the stretch from a to b counted in
+// per pulses, out of all the notes inside it.
+function onPulses(onsets,a,b,per){
+  const step=(b-a)/per;
+  let hit=0,all=0;
+  for(const x of onsets){
+    if(x<a-step*.2 || x>=b-step*.2)continue;
+    all++;
+    const f=((x-a)/step%1+1)%1;
+    if(Math.min(f,1-f)<.15 || Math.abs(f-.5)<.08)hit++;
+  }
+  return {hit,all};
+}
+// Tune beats whose stretch to the next one, counted in per pulses, runs far off the piece's
+// pulse and leaves most of the notes off the count, while counting it at the piece's pulse puts
+// them on it, are wrong there: their run breaks. (A beat the left hand fills with a triplet is
+// still a beat: its stretch is at the piece's pulse.)
+function checkedBeats(anchors,onsets,per,beat){
+  const wrong=new Set();
+  anchors.forEach((a,k)=>{
+    const next=anchors[k+1];
+    if(!next || next.run!==a.run)return;
+    const span=next.time-a.time,off=Math.abs(Math.log(span/per/beat));
+    if(off<Math.log(1.15))return;
+    const counted=onPulses(onsets,a.time,next.time,per);
+    if(counted.all<3)return;
+    const n=Math.max(1,Math.round(span/beat));
+    if(n===per || Math.abs(Math.log(span/n/beat))>Math.log(1.1))return;
+    const other=onPulses(onsets,a.time,next.time,n);
+    if(other.hit/other.all-counted.hit/counted.all>.3)wrong.add(k);
+  });
+  // A wrong stretch takes both its beats out of the count.
+  return anchors.filter((a,k)=>!wrong.has(k) && !wrong.has(k-1));
+}
 export function steady(analysis){
   const {beat,melody}=analysis;
   const low=attacks(leftHand(analysis.accompaniment));
@@ -566,8 +672,12 @@ export function steady(analysis){
   const tune=attacks(melody);
   const gaps=tune.slice(1).map((t,i)=>t-tune[i]).filter(g=>g>=beat*2.5 && g<=beat*6);
   const big=gaps.length>=6?median(gaps):0,per=Math.round(big/beat);
-  if(!big || per<2 || per>6)return {analysis,track:own()};
-  const anchors=tuneBeats(melody,big,low);
+  const same=time=>time;
+  if(!big || per<2 || per>6)return {analysis,track:own(),warp:same,unwarp:same};
+  // The tune's beats, checked against what is played: where counting them per pulses apart misses
+  // the notes (a tune that opens in running eighths can be heard in threes), the stretch is left
+  // to the pianist's own pulse.
+  const anchors=checkedBeats(tuneBeats(melody,big,low),attacks([...leftHand(analysis.accompaniment),...melody]),per,beat);
   // A passage boundary: where the texture changes between bare and busy.
   const cuts=analysis.sections.filter((s,i)=>i && s.busy!==analysis.sections[i-1].busy).map(s=>s.start);
   const groups=[];
@@ -596,15 +706,19 @@ export function steady(analysis){
     });
   });
   knots.sort((x,y)=>x[0]-y[0]);
-  const warp=time=>{
-    if(!knots.length)return time;
-    if(time<=knots[0][0])return time+knots[0][1]-knots[0][0];
-    if(time>=knots.at(-1)[0])return time+knots.at(-1)[1]-knots.at(-1)[0];
+  const through=(pairs,time)=>{
+    if(!pairs.length)return time;
+    if(time<=pairs[0][0])return time+pairs[0][1]-pairs[0][0];
+    if(time>=pairs.at(-1)[0])return time+pairs.at(-1)[1]-pairs.at(-1)[0];
     let i=1;
-    while(knots[i][0]<time)i++;
-    const [a0,s0]=knots[i-1],[a1,s1]=knots[i];
+    while(pairs[i][0]<time)i++;
+    const [a0,s0]=pairs[i-1],[a1,s1]=pairs[i];
     return s0+(s1-s0)*(time-a0)/(a1-a0||1);
   };
+  const warp=time=>through(knots,time);
+  // Back from the band's time to the recording's, for parts that keep the pianist's timing.
+  const inverse=knots.map(([a,s])=>[s,a]).sort((x,y)=>x[0]-y[0]);
+  const unwarp=time=>through(inverse,time);
   const move=n=>{const time=warp(n.time);return {...n,time,duration:Math.max(.03,warp(n.time+n.duration)-time)}};
   const span=list=>list.map(c=>({...c,time:warp(c.time),end:warp(c.end)}));
   const played={...analysis,melody:melody.map(move),accompaniment:analysis.accompaniment.map(move),
@@ -612,7 +726,14 @@ export function steady(analysis){
   // The left hand's pulse covers what the tune leaves out, such as a passage with no melody.
   const covered=time=>groups.some(g=>time>=warp(g.times[0])-beat*.5 && time<=warp(g.times.at(-1))+beat*.5);
   const rest=own().map(p=>({...p,time:warp(p.time),run:p.run+groups.length})).filter(p=>!covered(p.time));
-  return {analysis:played,track:[...track,...rest].sort((a,b)=>a.time-b.time),warp};
+  // A tune over a riff of threes and fives has no even big beat: counted into pulses, it drifts
+  // off the notes. Where the piece keeps its own pulse clearly better, that is the count.
+  const whole=[...track,...rest].sort((a,b)=>a.time-b.time).map(p=>unwarp(p.time));
+  const events=weighed([...analysis.accompaniment,...melody]);
+  const usual=median(whole.slice(1).map((t,i)=>t-whole[i]).filter(g=>g>beat*.3)),plain=own();
+  if(events.length>=16 && usual>0 && plain.length>1 && (keeping(events,usual)<KEPT*keeping(events,beat)
+    || landing(events,whole)<KEPT*landing(events,plain.map(p=>p.time))))return {analysis,track:plain,warp:same,unwarp:same};
+  return {analysis:played,track:[...track,...rest].sort((a,b)=>a.time-b.time),warp,unwarp};
 }
 export const beatGrid=analysis=>steady(analysis).track;
 
@@ -673,34 +794,109 @@ export function tuneBeats(melody,big,strong=[]){
   return out;
 }
 
-// Patterns over eight pulses, counted from the last chord change. Half time puts the snare
-// four pulses in: a backbeat if the pulse is a sixteenth, half time if it is an eighth, so it
-// is the safe default when the tempo is ambiguous.
-const PATTERNS={
-  halftime:{kick:[0,6],snare:[4],hat:[0,2,4,6]},
-  backbeat:{kick:[0,4,5],snare:[2,6],hat:[0,1,2,3,4,5,6,7]},
-  double:{kick:[0,1,2,3,4,5,6,7],snare:[4],ride:[0,2,4,6]},
-  blast:{kick:[0,2,4,6],snare:[1,3,5,7],ride:[0,1,2,3,4,5,6,7]}
+// Grooves over one bar, in eighth notes from beat one, for each way of counting a bar. Half time
+// is the spacious one (the snare once, in the middle of a bar of four); backbeat twice as busy;
+// double a double kick under the half-time snare; blast a blast beat. A bar of six eighths is
+// felt in three twos (3/4) or two threes (6/8), and the grooves follow that.
+const eighths=n=>Array.from({length:n},(_,i)=>i),onEighths=n=>eighths(n).filter(i=>i%2===0),offEighths=n=>eighths(n).filter(i=>i%2);
+export const GROOVES={
+  '4/4':{halftime:{kick:[0,6],snare:[4],hat:[0,2,4,6]},backbeat:{kick:[0,4,5],snare:[2,6],hat:eighths(8)},
+    double:{kick:eighths(8),snare:[4],ride:[0,2,4,6]},blast:{kick:onEighths(8),snare:offEighths(8),ride:eighths(8)}},
+  '3/4':{halftime:{kick:[0],snare:[4],hat:[0,2,4]},backbeat:{kick:[0,3],snare:[2,4],hat:eighths(6)},
+    double:{kick:eighths(6),snare:[4],ride:[0,2,4]},blast:{kick:onEighths(6),snare:offEighths(6),ride:eighths(6)}},
+  '6/8':{halftime:{kick:[0],snare:[3],hat:[0,3]},backbeat:{kick:[0,2],snare:[3],hat:eighths(6)},
+    double:{kick:eighths(6),snare:[3],ride:[0,3]},blast:{kick:onEighths(6),snare:offEighths(6),ride:eighths(6)}},
+  '12/8':{halftime:{kick:[0,9],snare:[6],hat:[0,3,6,9]},backbeat:{kick:[0,6,8],snare:[3,9],hat:eighths(12)},
+    double:{kick:eighths(12),snare:[6],ride:[0,3,6,9]},blast:{kick:onEighths(12),snare:offEighths(12),ride:eighths(12)}}
 };
-function drumPart(times,counts,part,chordList,entering){
-  const pattern=PATTERNS[part.drums];
-  if(!pattern || !times.length)return [];
+// Fills mark the ends of phrases. A long one (the last two beats; a whole bar of 6/8) ends every
+// eighth bar and leads into the next section when it has drums; from intensity 3 a short one
+// (the last beat) ends every fourth. It runs down the kit from the snare to the floor tom, in
+// sixteenths from intensity 4 or under a double kick or blast, with the kick on each beat under
+// it, and the next bar opens with a crash. Quietly played (intensity 1 or 2), only the long ones
+// stay, a beat of snare growing louder.
+const FILL_KIT=[['snare'],['snare','tom-low'],['snare','tom-high','tom-low'],['snare','tom-high','tom-mid','tom-low']];
+function fillLength(n,last,fillOut,intensity){
+  if(last)return fillOut && n>=1?'long':null;
+  if(n%8===7)return 'long';
+  return n%4===3 && intensity>=3?'short':null;
+}
+// One section's drums: the groove for the bar's count, played on the bars, with fills at the
+// ends of phrases. The groove plays only where the rhythm guitar has its beats (hits), so it rests
+// with the band when the pianist pauses, and lands on the guitar's strokes; fills may add the
+// sixteenths between them. Fill hits are marked fill.
+function drumPart(grid,section,hits,part,chordList,beat,{entering=false,fillIn=false,fillOut=false}={}){
+  const groove=(GROOVES[grid.meter.sig]??GROOVES['4/4'])[part.drums];
+  if(!groove || !hits.length)return [];
   const out=[],level=.55+.09*part.intensity;
-  // The bar starts on the beat number where the chord most often changes, and then keeps
-  // counting, so one misread chord cannot shift the snare.
-  const votes=Array(8).fill(0);
-  times.forEach((t,k)=>{if(k && chordAt(chordList,t).root!==chordAt(chordList,times[k-1]).root)votes[counts[k]%8]++});
-  const phase=votes.indexOf(Math.max(...votes));
-  times.forEach((t,k)=>{
-    const change=k===0 || chordAt(chordList,t).root!==chordAt(chordList,times[k-1]).root;
-    const c=((counts[k]-phase)%8+8)%8;
-    if(change && part.intensity>=3)out.push({time:t,voice:'crash',level:level*.8});
-    // The band comes in together: the first beat of a section that follows silence is a kick.
-    if(k===0 && !entering && !pattern.kick.includes(c))out.push({time:t,voice:'kick',level});
-    for(const voice of ['kick','snare','hat','ride'])if(pattern[voice]?.includes(c) && !(voice!=='kick' && voice!=='snare' && change && part.intensity>=3))
-      out.push({time:t,voice,level:level*(voice==='hat'?(c%2?.55:.8):voice==='snare' && part.drums==='blast'?.7:1)});
+  // Pulses an eighth note takes, and eighth notes a counted beat takes.
+  const step=grid.meter.unit/8,group=grid.meter.beat/step;
+  const near=.02,on=t=>hits.find(h=>Math.abs(h-t)<near);
+  const playing=t=>{
+    if(on(t)!==undefined)return true;
+    const before=hits.findLast(h=>h<t),after=hits.find(h=>h>t);
+    return before!==undefined && after!==undefined && after-before<beat*1.6;
+  };
+  const inside=t=>t>=section.start-.03 && t<section.end-.05;
+  const at=x=>{const i=Math.floor(x);return x===i?grid.times[i]:grid.times[i]+(grid.times[i+1]-grid.times[i])*(x-i)};
+  // The bars this section plays in. Its phrases count the bars that start in it, leaving out a
+  // pickup or a sliver of a bar left by a rest.
+  const bars=[];
+  for(const bar of grid.bars){
+    if(grid.times[bar.to]<section.start-.03)continue;
+    if(grid.times[bar.from]>=section.end-.05)break;
+    const places=[];
+    for(let e=0;e*step<bar.to-bar.from-1e-9;e++){
+      const t=at(bar.from+e*step);
+      if(inside(t) && playing(t))places.push({t:on(t)??t,e});
+    }
+    bars.push({bar,places,counted:grid.times[bar.from]>=section.start-.03 && bar.to-bar.from>=grid.meter.bar/2});
+  }
+  const counted=bars.filter(b=>b.counted);
+  const kinds=counted.map((b,n)=>b.places.length?fillLength(n,n===counted.length-1,fillOut,part.intensity):null);
+  // Two fills a bar apart crowd each other: the later one, into the next phrase or section, plays.
+  kinds.forEach((kind,n)=>{if(kind && kinds[n+1])kinds[n]=null});
+  const fills=[];
+  counted.forEach((b,n)=>{
+    const kind=kinds[n];
+    if(!kind)return;
+    const quiet=part.intensity<=2,beats=quiet?1:kind==='short'?1:Math.min(2,Math.round((b.bar.to-b.bar.from)/step/group)||1);
+    // The fill ends where the band stops or the section changes; less than a beat of it is no fill.
+    const end=b.places.at(-1).e+1,from=Math.max(0,end-beats*group);
+    const span=b.places.filter(p=>p.e>=from);
+    if(span.length<group)return;
+    const fast=!quiet && (part.intensity>=4 || part.drums==='double' || part.drums==='blast');
+    const notes=[];
+    for(const p of span){
+      p.fill=true;
+      notes.push({t:p.t,e:p.e});
+      const half=at(b.bar.from+(p.e+.5)*step);
+      if(fast && (p.e+.5)*step<b.bar.to-b.bar.from && inside(half) && playing(half))notes.push({t:half,e:p.e+.5});
+    }
+    const kit=quiet?FILL_KIT[0]:FILL_KIT[Math.min(4,notes.length)-1];
+    notes.forEach(({t,e},i)=>{
+      const voice=kit[Math.floor(i*kit.length/notes.length)];
+      out.push({time:t,voice,level:level*(quiet?.45+.35*(i+1)/notes.length:.6+.4*(i+1)/notes.length),fill:true});
+      if(!quiet && Number.isInteger(e) && e%group===0)out.push({time:t,voice:'kick',level:level*.9,fill:true});
+    });
+    fills.push(bars.indexOf(b));
   });
-  return out;
+  // Crashes: the bar after a fill, a section's first beat when it comes in loud or straight
+  // after drums, and at full intensity each downbeat where the chord changes.
+  const opens=new Set(fills.map(i=>bars[i+1]?.places[0]).filter(p=>p?.e===0));
+  const places=bars.flatMap(b=>b.places);
+  places.forEach((p,k)=>{
+    const {t,e}=p;
+    const change=k>0 && chordAt(chordList,t).root!==chordAt(chordList,places[k-1].t).root;
+    const crash=opens.has(p) || k===0 && (fillIn || part.intensity>=3) || e===0 && change && part.intensity>=5;
+    if(crash)out.push({time:t,voice:'crash',level:level*.8});
+    if(p.fill)return;
+    // The band comes in together: the first beat of a section that follows silence is a kick.
+    if((k===0 && !entering || opens.has(p)) && !groove.kick.includes(e))out.push({time:t,voice:'kick',level});
+    for(const voice of ['kick','snare','hat','ride'])if(groove[voice]?.includes(e) && !(crash && (voice==='hat' || voice==='ride')))
+      out.push({time:t,voice,level:level*(voice==='hat'?(e%group?.55:.8):voice==='snare' && part.drums==='blast'?.7:1)});
+  });
+  return out.sort((a,b)=>a.time-b.time);
 }
 
 export function onBeats(chordList,beats,beat){
@@ -752,13 +948,14 @@ export function rhythmTab(performance,tuning,capo=0){
   for(const r of performance.rhythm){
     const fret=r.pitches[0]-strings[0]-capo;
     if(fret<0)return null;
-    groups.push(r.pitches.map((pitch,string)=>({time:r.time,pitch,duration:r.duration,level:Math.min(1,r.level),string,fret:pitch-strings[string]-capo})));
+    groups.push(r.pitches.map((pitch,string)=>({time:r.time,pitch,duration:r.duration,level:Math.min(1,r.level),string,fret:pitch-strings[string]-capo,mute:r.mute})));
   }
   return groups;
 }
 
-// Guitar parts as notes for tab and MIDI: the lead, or one line per rhythm stroke.
+// Guitar parts as notes for tab and MIDI: the lead with how each note is reached (picked,
+// hammered, slid or bent) and its vibrato, or one line per rhythm stroke with its palm muting.
 export function tabNotes(performance,part){
-  if(part==='Rhythm')return performance.rhythm.flatMap(r=>r.pitches.map((pitch,i)=>({time:r.time+i*.004,pitch,duration:r.duration,level:r.level})));
-  return performance.lead.map(n=>({time:n.time,pitch:n.pitch,duration:n.duration,level:Math.min(1,n.level)}));
+  if(part==='Rhythm')return performance.rhythm.flatMap(r=>r.pitches.map((pitch,i)=>({time:r.time+i*.004,pitch,duration:r.duration,level:r.level,mute:r.mute})));
+  return performance.lead.map(n=>({time:n.time,pitch:n.pitch,duration:n.duration,level:Math.min(1,n.level),attack:n.attack,vibrato:n.vibrato}));
 }

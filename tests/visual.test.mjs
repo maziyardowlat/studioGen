@@ -53,3 +53,11 @@ test('the stage follows how big each section is',()=>{
   assert.equal(stageAt(stage,12).intensity,5);
   assert.equal(stageAt(prepareStage(show),12).intensity,3);
 });
+
+test('the drummer hits the toms in a fill',()=>{
+  const show={lead:[],bass:[],rhythm:[],drums:[{time:1,voice:'snare',level:.8,fill:true},{time:1.25,voice:'tom-high',level:.8,fill:true},
+    {time:1.5,voice:'tom-mid',level:.8,fill:true},{time:1.75,voice:'tom-low',level:.9,fill:true}]};
+  const stage=prepareStage(show);
+  for(const d of show.drums)assert.ok(stageAt(stage,d.time+.001).drums[d.voice].since<.002,d.voice);
+  assert.equal(stageAt(stage,1.3).drums['tom-low'].until.toFixed(2),'0.45');
+});

@@ -1,13 +1,53 @@
 import {midiHz,noteLabel} from './band.js';
+import {position} from './tab.js';
+import {MODELS,runModel} from './note-models.js';
 
-export async function neural(data,progress) {
-  const {BasicPitch,outputToNotesPoly,noteFramesToTime}=await import('https://esm.sh/@spotify/basic-pitch@1.0.1?bundle');
-  const model=new BasicPitch('https://cdn.jsdelivr.net/gh/spotify/basic-pitch-ts@main/model/model.json');
-  const frames=[],onsets=[];
-  await model.evaluateModel(data,(f,o)=>{frames.push(...f);onsets.push(...o)},progress);
-  return noteFramesToTime(outputToNotesPoly(frames,onsets,.42,.28,7))
-    .map(n=>({time:n.startTimeSeconds,pitch:n.pitchMidi,duration:n.durationSeconds,level:n.amplitude}))
-    .filter(n=>Number.isFinite(n.level+n.time+n.pitch+n.duration) && n.time>=0 && n.time<data.length/22050);
+// The notes an AI model hears in data (mono, 22,050 samples a second): model is 'basic' (Basic
+// Pitch, any instrument) or 'piano' (Onsets and Frames). It runs in a worker started for this
+// recording and ended after it, or on the page where no worker can start. signal stops it.
+export async function neural(data,progress=()=>{},{model='basic',signal}={}) {
+  const rate=MODELS[model]?.rate;
+  if(!rate)throw Error('Unknown model '+model);
+  const audio=rate===22050?data:await resample(data,22050,rate);
+  let notes;
+  try{notes=await hearInWorker(model,audio,progress,signal)}
+  catch(e){
+    if(!e.noWorker)throw e;
+    notes=await runModel(model,audio,progress);
+  }
+  return notes.filter(n=>Number.isFinite(n.level+n.time+n.pitch+n.duration) && n.time>=0 && n.time<data.length/22050);
+}
+function hearInWorker(model,audio,progress,signal){
+  return new Promise((resolve,reject)=>{
+    const unavailable=()=>reject(Object.assign(Error('No worker'),{noWorker:true}));
+    if(location.protocol==='file:')return unavailable();
+    let worker;
+    try{worker=new Worker(new URL('./transcriber-worker.js',import.meta.url),{type:'module'})}
+    catch{return unavailable()}
+    let heard=false;
+    const end=()=>{worker.terminate();signal?.removeEventListener('abort',abort)};
+    const abort=()=>{end();reject(signal.reason??Error('Stopped'))};
+    if(signal?.aborted)return abort();
+    signal?.addEventListener('abort',abort);
+    worker.onmessage=({data})=>{
+      heard=true;
+      if(data.progress!==undefined){progress(data.progress);return}
+      end();
+      data.error?reject(Error(data.error)):resolve(data.notes);
+    };
+    // A worker that fails before it says anything could not load: the page runs the model.
+    worker.onerror=e=>{e.preventDefault?.();end();heard?reject(Error(e.message||'Transcription failed')):unavailable()};
+    // Copied, not moved: for Basic Pitch this is the page's own recording.
+    worker.postMessage({model,audio});
+  });
+}
+async function resample(data,from,to){
+  const context=new OfflineAudioContext(1,Math.ceil(data.length*to/from),to);
+  const buffer=context.createBuffer(1,data.length,from);
+  buffer.copyToChannel(data,0);
+  const source=context.createBufferSource();
+  source.buffer=buffer;source.connect(context.destination);source.start();
+  return (await context.startRendering()).getChannelData(0);
 }
 
 // Offline fallback. Compare local spectral peaks on a semitone grid,
@@ -67,17 +107,34 @@ export function modes(notes){
 }
 
 export const tuning=[40,45,50,55,59,64];
+// Ways into a note that need the string the note before was played on.
+const LINKED=new Set(['legato','slide','bend']);
 export function arrange(notes,style,capo,easy,strings=tuning){
   const groups=[];
   for(const n of [...notes].sort((a,b)=>a.time-b.time)){
     if(!groups.length || n.time-groups.at(-1)[0].time>.048) groups.push([]);
     groups.at(-1).push(n);
   }
-  let hand=2;
+  let hand=2,last=null;
   const result=[];
+  const top=Math.min(20-capo,easy?5:15);
   for(const group of groups){
     const sorted=group.sort((a,b)=>b.pitch-a.pitch);
     const targets=style==='Melody'?[sorted[0]]:style==='Fingerstyle'?[...new Set([sorted[0],sorted.at(-1),...sorted.slice(1)])].slice(0,3):sorted.slice(0,6);
+    // A hammer-on, pull-off, slide or bend stays on the string of the note before it, the same
+    // interval away. Where it cannot (out of reach, or a slide or bend that would need an open
+    // string to move), the note is picked.
+    const single=targets.length===1 && group.length===1,attack=targets[0]?.attack;
+    if(single && LINKED.has(attack) && last){
+      const pitch=targets[0].pitch+last.shift,fret=pitch-strings[last.string]-capo;
+      const moves=attack==='legato' || (last.fret>0 && (attack==='bend' || fret>0));
+      if(fret>=0 && fret<=top && moves){
+        result.push([{...targets[0],pitch,fret,string:last.string}]);
+        if(attack==='slide')hand=fret;
+        last={...last,fret};
+        continue;
+      }
+    }
     // Beam search over alternative fingerings. Preserve the top voice first.
     let paths=[{cost:0,items:[],frets:[]}];
     for(const note of targets){
@@ -91,17 +148,19 @@ export function arrange(notes,style,capo,easy,strings=tuning){
             if(fret<0 || fret>Math.min(20-capo,easy?5:15)) continue;
             const frets=fret?[...path.frets,fret]:path.frets;
             if(frets.length>4 || Math.max(...frets)-Math.min(...frets)>(easy?2:4)) continue;
-            const cost=path.cost+Math.abs(pitch-note.pitch)*.9+(fret?Math.abs(hand-fret)*.65+fret*.18:0);
+            // An open string cannot take vibrato, so a held, singing note is fretted where it can be.
+            const cost=path.cost+Math.abs(pitch-note.pitch)*.9+(fret?Math.abs(hand-fret)*.65+fret*.18:note.vibrato>=.03?4:0);
             next.push({cost,frets,items:[...path.items,{...note,pitch,fret,string}]});
           }
         });
       }
       paths=next.sort((a,b)=>a.cost-b.cost).slice(0,36);
     }
-    if(!paths.length) continue;
+    if(!paths.length){last=null;continue}
     const {items,frets}=paths[0];
     if(frets.length) hand=Math.min(...frets);
-    result.push(items);
+    last=single && items.length===1?{string:items[0].string,shift:items[0].pitch-targets[0].pitch,fret:items[0].fret}:null;
+    result.push(items.map(n=>LINKED.has(n.attack)?{...n,attack:'pick'}:n));
   }
   // A string stops ringing at its next attack.
   const ends=Array(6).fill(Infinity);
@@ -112,17 +171,44 @@ export function arrange(notes,style,capo,easy,strings=tuning){
   return result;
 }
 
-export function midi(groups,bpm){
-  const events=[],ticks=480*bpm/60;
-  for(const n of groups.flat()){
-    const t=Math.round(n.time*ticks);
-    events.push([t,144,n.pitch,Math.max(1,Math.min(127,Math.round(n.level*110)))],
-      [Math.max(t+1,Math.round((n.time+n.duration)*ticks)),128,n.pitch,0]);
+// A MIDI file of the guitar part (program: the General MIDI instrument, 0-based). Given the bars
+// from tab.js, it is written on them: a tempo for every pulse, so it still plays in time with the
+// recording, and a time signature wherever a bar's length changes, so a sequencer or notation
+// program shows the same bars as the tab. Given a tempo alone, it runs at that one tempo.
+export function midi(groups,grid,program=25){
+  const events=[];
+  let tick,track;
+  if(typeof grid==='number'){
+    const ticks=480*grid/60,tempo=Math.round(60000000/grid);
+    tick=t=>Math.round(t*ticks);
+    track=[0,255,81,3,tempo>>16,tempo>>8,tempo,0,192,program];
+  }else{
+    const {times,bars,meter}=grid,per=1920/meter.unit;
+    tick=t=>Math.max(0,Math.round(position(times,t)*per));
+    track=[0,192,program];
+    let previous;
+    times.slice(0,-1).forEach((t,i)=>{
+      const us=Math.min(16777215,Math.round((times[i+1]-t)*1e6*meter.unit/4));
+      if(us!==previous)events.push([i*per,0,255,81,3,us>>16&255,us>>8&255,us&255]);
+      previous=us;
+    });
+    const click=Math.round(24*meter.beat*4/meter.unit);
+    let size;
+    for(const bar of bars){
+      const length=bar.to-bar.from;
+      if(length===size)continue;
+      size=length;
+      const [count,unit]=length===meter.bar?meter.sig.split('/').map(Number):[length,meter.unit];
+      events.push([bar.from*per,0,255,88,4,count,Math.log2(unit),click,8]);
+    }
   }
-  const tempo=Math.round(60000000/bpm);
-  const track=[0,255,81,3,tempo>>16,tempo>>8,tempo,0,192,25];
+  for(const n of groups.flat()){
+    const t=tick(n.time);
+    events.push([t,2,144,n.pitch,Math.max(1,Math.min(127,Math.round(n.level*110)))],
+      [Math.max(t+1,tick(n.time+n.duration)),1,128,n.pitch,0]);
+  }
   let last=0;
-  for(const [time,...message] of events.sort((a,b)=>a[0]-b[0]||a[1]-b[1])){
+  for(const [time,,...message] of events.sort((a,b)=>a[0]-b[0]||a[1]-b[1])){
     let delta=time-last;
     const bytes=[delta&127];
     while(delta>>=7) bytes.unshift(128|(delta&127));

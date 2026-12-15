@@ -7,6 +7,8 @@ import { arrangerModel } from './arrange.js';
 const RHYTHMS=['rest','sustain','chug','drive','gallop','tremolo','strum','arpeggio'];
 const LEADS=['rest','melody'];
 const DRUMS=['off','halftime','backbeat','double','blast'];
+// The time signatures the tab counts in (src/tab.js); the drums play their grooves in it.
+const METERS=['4/4','3/4','6/8','12/8'];
 const knob={type:'integer',minimum:0,maximum:10};
 const knobs=names=>({type:'object',additionalProperties:false,required:names,properties:Object.fromEntries(names.map(n=>[n,knob]))});
 export function producerSchema(count){
@@ -39,8 +41,9 @@ const text=(v,max)=>typeof v==='string' && v.length<=max;
 const number=(v,min,max)=>Number.isFinite(v) && v>=min && v<=max;
 // Keep only the fields the producer needs, so nothing else the page sends reaches the model.
 function summary(input){
-  const {prompt,title,key,bpm,duration,tuning,sections}=input||{};
+  const {prompt,title,key,bpm,meter,duration,tuning,sections}=input||{};
   if(!text(prompt,400) || !text(title,120) || !text(key,40) || !number(bpm,30,300) || !number(duration,1,300) ||
+    meter!==undefined && !METERS.includes(meter) ||
     !['Drop D','E standard'].includes(tuning) || !Array.isArray(sections) || !sections.length || sections.length>16)return null;
   const clean=[];
   for(const s of sections){
@@ -49,7 +52,7 @@ function summary(input){
     clean.push({section:clean.length+1,start:s.start,end:s.end,chords:s.chords,melodyNotes:s.melodyNotes,
       melodyRange:s.melodyRange,leftHandAttacks:s.leftHandAttacks,loudness:s.loudness});
   }
-  return {request:prompt.trim()||'Epic high-gain metal cover',title,key,bpm,duration,tuning,sections:clean};
+  return {request:prompt.trim()||'Epic high-gain metal cover',title,key,bpm,...meter?{meter}:{},duration,tuning,sections:clean};
 }
 const instructions=`You produce full-band electric guitar covers of solo piano pieces, like a YouTube cover of a game or film theme: anything from a high-gain metal cover to a chorus-drenched 1980s ballad or a 1990s wall of fuzz. You are given the piece as sections with their chords, melody range and how busy the pianist's left hand is, plus the listener's request. Choose the rig and a part for every section, in order, one entry per section.
 
@@ -57,7 +60,7 @@ Rhythm guitar (double-tracked left and right, picking where the left hand plays)
 rest = silent; sustain = big ringing chords on each chord change; chug = palm-muted chugs following the left hand, open accents on chord changes; drive = chugs doubled to sixteenths; gallop = eighth plus two sixteenths, Iron Maiden style; tremolo = fast open tremolo picking, the most epic and intense; strum = open strummed eighths, down on the beat and up between; arpeggio = one string at a time up and down the chord, each note left to ring, the classic clean ballad part.
 Strum and arpeggio play full major and minor barre chords on a clean or lightly driven rig. Through fuzz or gain 5 and up they turn into power chords by themselves, so strum is also the open, driving power-chord part of an alternative rock wall of fuzz. The other rhythms always play power chords.
 Lead guitar (plays the piano melody, one note at a time): rest; melody = single lead. Build intensity with the rhythm guitar and drums, not by doubling the lead.
-Drums (they lock to the same beat as the rhythm guitar, which follows the pianist's left hand): off; halftime = heavy and spacious, the safe choice, also the slow ballad groove; backbeat = twice as busy, for driving rock sections; double = double-kick under a half-time snare; blast = blast beat, only for the most extreme moments or when asked.
+Drums (they lock to the same beat as the rhythm guitar, which follows the pianist's left hand, and play their groove on the piece's bars in its meter when one is given, so 6/8 and 12/8 grooves swing in threes; the drummer adds fills at the ends of phrases and into each new section by itself): off; halftime = heavy and spacious, the safe choice, also the slow ballad groove; backbeat = twice as busy, for driving rock sections; double = double-kick under a half-time snare; blast = blast beat, only for the most extreme moments or when asked.
 Intensity 1 to 5 is how hard that section is played.
 
 A section with almost no leftHandAttacks is the piano melody on its own: give it rhythm rest and drums off so the lead carries the melody alone (its chords are only guessed from the melody), unless the request asks otherwise.

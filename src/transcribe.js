@@ -4,18 +4,34 @@ import {timing,harmony,wav,estimateKey} from './session-engine.js';
 import {BandPlayer} from './band-audio.js';
 import {extractAAC} from './movie.js';
 import {spectral,neural,arrange,modes,midi,suggestCapo,rhythm,tuning} from './transcription.js';
-import {analyze,autoPlan,normalizePlan,perform,describe,tabNotes,rhythmTab,TUNINGS,SOUNDS,RHYTHMS,LEADS,DRUMS} from './heavy.js';
+import {MODELS} from './note-models.js';
+import {analyze,autoPlan,normalizePlan,perform,describe,tabNotes,rhythmTab,steady,onBeats,TUNINGS,SOUNDS,RHYTHMS,LEADS,DRUMS} from './heavy.js';
+import {barGrid,retime,tabLayout,tabText,tabLegend} from './tab.js';
 import {renderRig,RATE} from './amp.js';
 import {setupDemoRecorder} from './demo-recorder.js';
 import {createRolls} from './visual.js';
+import {buildScore,keyOf,quartersAt,secondsAt} from './score.js';
+import {toMusicXML} from './musicxml.js';
+import {createSheet} from './sheet.js';
+import {writtenNotes,steadyClock,pianoSamples,renderPiano} from './score-audio.js';
 
 const el=id=>document.getElementById(id);
 const status=text=>el('status').textContent=text;
 let rhythmNotes,ctx,original,notes,bpm,groups,guitar,started,current=-1,playing=[],busy=false,revision=0;
 let heavy,plan,show,section=-1;
+// The bars: the band's pulse (beats), its chords, the count found or chosen, the bars on the
+// clock of the part shown (tabGrid), and the tab column each note group is drawn in.
+let beats,bandChords=[],grid,tabGrid,tab,cells=[],barShift=0;
 const rate=22050;
 const output=setupDemoRecorder(()=>ctx??=new AudioContext(),'Transcribe');
 const rolls=createRolls(document.getElementById('piano-roll'),document.getElementById('band-roll'));
+const sheet=createSheet(el('paper'),{onSeek:t=>jump(t),status:text=>el('sheet-status').textContent=text});
+// The key list: automatic, then every major and minor key by its usual spelling.
+for(const mode of ['major','minor'])for(const tonic of [0,7,2,9,4,11,6,1,8,3,10,5]){
+  const k=keyOf(tonic,mode);
+  el('sheet-key').add(new Option(k.name.replace(/^./,c=>c),tonic+' '+mode));
+}
+let score,scoreXML,scoreAudio=null,scoreReading=null;
 for(let i=1;i<=9;i++) el('capo').add(new Option(i,i));
 const stamp=t=>Math.floor(t/60)+':'+String(Math.floor(t%60)).padStart(2,'0');
 function demo(){
@@ -47,12 +63,15 @@ async function decode(file){
   }
   return mono;
 }
+// The recording shown (undefined for the demo), heard again when the model is changed.
+let loadedFile,loadedOnce=false;
 async function load(file){
   if(busy)return;
   busy=true;
+  loadedFile=file;loadedOnce=true;
   stop();revision++;
-  el('editor').hidden=el('results').hidden=true;
-  for(const id of ['demo','pick','ai']) el(id).disabled=true;
+  el('editor').hidden=el('results').hidden=el('sheet').hidden=true;
+  for(const id of ['demo','pick','ai','model']) el(id).disabled=true;
   try{
     ctx??=new AudioContext();
     if(file?.size>300*1024*1024) throw Error('Choose a file under 300 MB.');
@@ -64,28 +83,35 @@ async function load(file){
     const analysis=timing(data,rate);
     bpm=analysis.bpm;
     notes=[];
+    const model=el('model').value;
+    let failure='';
     if(el('ai').checked){
-      status('Loading Basic Pitch…');
+      status('Loading '+MODELS[model].name+'…');
       const run=revision;
-      let timer;
+      // The piano model takes longer: about a fifth of the recording's length on a laptop.
       try{
-        notes=await Promise.race([neural(data,p=>{
-          if(run===revision && busy)status('Transcribing · '+Math.round(p*100)+'%');
-        }),new Promise((_,reject)=>{timer=setTimeout(reject,90000)})]);
-      }catch{}finally{clearTimeout(timer)}
+        notes=await neural(data,p=>{
+          if(run===revision && busy)status(MODELS[model].name+' · transcribing · '+Math.round(p*100)+'%');
+        },{model,signal:AbortSignal.timeout(model==='piano'?240000:90000)});
+      }catch(e){notes=[];failure=e?.name==='TimeoutError'?'took too long':String(e?.message||e).slice(0,80)}
     }
-    const engine=notes.length?'Basic Pitch':el('ai').checked?'AI unavailable or empty · spectral estimate':'Spectral estimate';
+    const engine=notes.length?MODELS[model].name:el('ai').checked?'AI unavailable'+(failure?' ('+failure+')':' or empty')+' · spectral estimate':'Spectral estimate';
     if(!notes.length) notes=spectral(data);
     if(!notes.length) throw Error('No clear notes found. Try a closer recording.');
     notes.sort((a,b)=>a.time-b.time);
     el('title').textContent=file?file.name.replace(/\.[^.]+$/,''):'Piano study';
     el('match').textContent='';
-    el('tempo').textContent='≈ '+bpm+' BPM';
     el('mode').textContent='Possible mode · '+modes(notes);
     const chords=harmony(data,rate,bpm,analysis.start);
     el('chords').textContent='Estimated chords (4 beats each) · '+chords;
     rhythmNotes=rhythm(notes,parseProgression(chords).chords,bpm,analysis.start);
     heavy=analyze(notes,original.duration);
+    beats=steady(heavy);
+    bandChords=onBeats(beats.analysis.chords,beats.track.map(p=>p.time),heavy.beat);
+    el('meter').value='auto';barShift=0;
+    countBars();
+    el('sheet').hidden=false;
+    drawSheet();
     rolls.piano(heavy.melody,heavy.accompaniment,heavy.sections);
     startSound(chosenSound());
     const capo=suggestCapo(notes);
@@ -97,13 +123,8 @@ async function load(file){
   }catch(e){status(e.message)}
   finally{
     busy=false;
-    for(const id of ['demo','pick','ai']) el(id).disabled=false;
+    for(const id of ['demo','pick','ai','model']) el(id).disabled=false;
   }
-}
-function lines(group){
-  const line=Array(6).fill('----');
-  for(const n of group) line[5-n.string]=('-'+n.fret).padEnd(4,'-');
-  return line;
 }
 const strings=()=>el('style').value==='Heavy'?TUNINGS[el('tuning').value]:tuning;
 const names=list=>list.map((p,i)=>i===5?['C','C♯','D','E♭','E','F','F♯','G','A♭','A','B♭','B'][p%12].toLowerCase():['C','C♯','D','E♭','E','F','F♯','G','A♭','A','B♭','B'][p%12]).reverse();
@@ -113,7 +134,7 @@ function rebuild(){
   el('rig').hidden=!loud;el('clean').hidden=loud;
   if(loud){
     const rig=readRig();
-    show=perform(heavy,plan,{feel:readFeel(),tuning:el('tuning').value,rig});
+    show=perform(heavy,plan,{feel:readFeel(),tuning:el('tuning').value,rig,bars:grid});
     rolls.band(show,heavy.sections.map((s,i)=>({start:s.start,intensity:plan[i]?.intensity??3})));
     el('sound').textContent=rigName(rig)+' rig · renders on this device when you press play.';
     el('tone').textContent=mustang(rig,el('tuning').value);
@@ -128,20 +149,72 @@ function rebuild(){
   }
   if(!loud)rolls.band(null);
   el('band-pane').hidden=!loud;
-  el('keys').innerHTML=names(strings()).join('<br>');
   el('editor').hidden=!groups.length && !loud;
   if(!groups.length && !loud) throw Error('No playable notes found.');
+  drawTab();
+}
+// Count the band's pulse into bars, with the time signature picked (or found) and the bar lines
+// moved as asked. The tab, the MIDI file and the band's drums all use these bars.
+function countBars(){
+  grid=barGrid(beats.analysis,beats.track,Math.max(original.duration,beats.warp(original.duration)),{meter:el('meter').value,shift:barShift});
+  el('meter').options[0].text='Auto · '+grid.found;
+  el('tempo').textContent=grid.sig+' · ≈ '+grid.bpm+' BPM'+(grid.meter.beat===3?' (dotted quarter)':'');
+  el('sheet-meter').value=el('meter').value;
+  el('sheet-meter').options[0].text='Auto · '+grid.found;
+}
+// The piano score, on the same bars as the tab but on the pianist's own clock: every note placed
+// on the beat it was meant for, in the key found or chosen.
+function drawSheet(){
+  const choice=el('sheet-key').value;
+  const [tonic,mode]=choice==='auto'?[]:choice.split(' ');
+  score=buildScore(notes,retime(grid,beats.unwarp),{chords:heavy.chords,tune:heavy.melody,title:el('title').textContent||'Transcription',
+    key:choice==='auto'?'auto':{tonic:+tonic,mode},pedal:el('sheet-pedal').checked,dynamics:el('sheet-dynamics').checked,chordSymbols:el('sheet-chords').checked});
+  scoreXML=toMusicXML(score,{date:new Date().toISOString().slice(0,10)});
+  scoreAudio=null;scoreReading=null;
+  if(el('mix').value.startsWith('Score') && playing.length)jump(+el('seek').value);
+  el('sheet-key').options[0].text='Auto · '+score.key.name;
+  const {stats}=score;
+  el('sheet-info').textContent=score.key.name+' · '+score.meter.sig+' · '+score.tempo.word+' ♩'+(score.tempo.dotted?'.':'')+' = '+score.tempo.bpm+
+    (score.swing?' · swing':'')+' · '+stats.bars+' bars · '+stats.notes+' notes'+(stats.twoVoices?' · '+stats.twoVoices+' bars in two voices':'');
+  const shown=sheet.show(scoreXML,score);
+  shown.then(ok=>{if(ok){el('sheet-status').textContent='Engraved with Verovio. The notes follow the pianist\'s own beat: tap one to play from there. MusicXML opens in MuseScore, Sibelius, Finale and Dorico.';sheet.follow(+el('seek').value,{scroll:false})}});
+}
+// How a column of tab reads aloud: each string's fret and how it is played.
+const SAY={h:'hammer-on to fret ',p:'pull-off to fret ','/':'slide up to fret ','\\':'slide down to fret ',b:'bend up to fret '};
+const say=mark=>(SAY[mark[0]]?SAY[mark[0]]+mark.slice(1):'fret '+mark).replace('~',' with vibrato');
+// The tab on the page: bar after bar, with chord names over them. The heavy parts are on the
+// band's steady clock; the others keep the pianist's, so their bars are moved back onto it.
+function drawTab(){
+  const loud=el('style').value==='Heavy',clock=loud?t=>t:beats.unwarp;
+  tabGrid=loud?grid:retime(grid,clock);
+  tab=tabLayout(groups,tabGrid,bandChords.map(c=>({time:clock(c.time),name:c.name})));
   const strip=el('strip');
-  strip.replaceChildren();
-  groups.forEach(g=>{
-    const button=document.createElement('button');
-    button.textContent=lines(g).join('\n');
-    button.title=g[0].time.toFixed(2)+' s';
-    button.setAttribute('aria-label',button.title+' '+g.map(n=>'string '+(6-n.string)+' fret '+n.fret).join(', '));
-    button.onclick=()=>jump(Math.min(...g.map(n=>n.time)));
-    strip.append(button);
-  });
-  el('info').textContent=groups.flat().length+' notes · '+(loud?el('tuning').value+' · '+el('part').value+' guitar':'Standard tuning')+' · Frets relative to capo. Tap a column to seek. Spacing shows attacks, playback follows recorded time.';
+  strip.replaceChildren();cells=[];current=-1;
+  for(const bar of tab.bars){
+    const box=document.createElement('div');
+    box.className='bar';box.title='Bar '+bar.number;
+    for(const slot of bar.slots){
+      const cell=document.createElement(slot.groups.length?'button':'span'),chord=document.createElement('span');
+      cell.className='slot';chord.className='chord';chord.textContent=slot.lines[0];
+      cell.append(chord,'\n'+slot.lines.slice(1).join('\n'));
+      if(slot.groups.length){
+        const notes=slot.strings.map((mark,i)=>mark && 'string '+(i+1)+' '+say(mark)).filter(Boolean);
+        cell.setAttribute('aria-label','Bar '+bar.number+', '+slot.time.toFixed(2)+' s: '+notes.join(', '));
+        cell.onclick=()=>jump(slot.time);
+        for(const i of slot.groups)cells[i]=cell;
+      }
+      box.append(cell);
+    }
+    const line=document.createElement('span');
+    line.className='barline';line.setAttribute('aria-hidden','true');
+    line.textContent=' \n'.repeat(tab.rows-6)+Array(6).fill('|').join('\n');
+    box.append(line);
+    strip.append(box);
+  }
+  el('keys').textContent=' \n'.repeat(tab.rows-6)+names(strings()).join('\n');
+  const legend=tabLegend(tab);
+  el('info').textContent=groups.flat().length+' notes · '+tab.bars.length+' bars of '+grid.sig+' · '+(loud?el('tuning').value+' · '+el('part').value+' guitar':'Standard tuning')+
+    (legend?' · '+legend:'')+' · Frets relative to capo. Tap a column to seek. The bars follow the band\'s beat and the drums play on them: if beat one sits in the wrong place, move the bar lines.';
   display(+el('seek').value);
 }
 function display(t){
@@ -149,6 +222,7 @@ function display(t){
   el('seek').value=t;
   follow(t);
   rolls.draw(t);
+  if(score)sheet.follow(t,{scroll:playing.length>0});
   if(heavy && !el('rig').hidden){
     const k=heavy.sections.findLastIndex(s=>s.start<=t+.01);
     if(k!==section){
@@ -160,12 +234,12 @@ function display(t){
   let i=groups.findLastIndex(g=>Math.min(...g.map(n=>n.time))<=t+.005);
   if(i===current)return;
   const strip=el('strip');
-  strip.children[current]?.classList.remove('current');
+  cells[current]?.classList.remove('current');
   current=i;
-  const button=strip.children[i];
-  if(button){
-    button.classList.add('current');
-    strip.scrollLeft=button.offsetLeft-strip.children[0].offsetLeft-strip.clientWidth*.35;
+  const cell=cells[i];
+  if(cell){
+    cell.classList.add('current');
+    strip.scrollLeft+=cell.getBoundingClientRect().left-strip.getBoundingClientRect().left-strip.clientWidth*.35;
   }
 }
 let pending;
@@ -212,14 +286,20 @@ function inWorker(job){
 // The acoustic kit Session Band uses, decoded once at the rig's rate. Synthesized drums stand in
 // when it cannot be downloaded.
 let kit;
+// The recorded kit: kick, snare and hat together or not at all, and each tom if it loads.
 function drumKit(){
-  kit??=Promise.all(['kick','snare','hihat'].map(async name=>{
+  const sample=async name=>{
     const response=await fetch('https://tonejs.github.io/audio/drum-samples/acoustic-kit/'+name+'.mp3',
       {credentials:'omit',referrerPolicy:'no-referrer',signal:AbortSignal.timeout(9000)});
     if(!response.ok)throw Error('Kit unavailable');
-    const sound=await new OfflineAudioContext(1,1,RATE).decodeAudioData(await response.arrayBuffer());
-    return [name==='hihat'?'hat':name,sound.getChannelData(0)];
-  })).then(Object.fromEntries).catch(()=>({}));
+    return (await new OfflineAudioContext(1,1,RATE).decodeAudioData(await response.arrayBuffer())).getChannelData(0);
+  };
+  const named=list=>list.map(([voice,name])=>sample(name).then(sound=>[voice,sound]));
+  kit??=Promise.all([
+    Promise.all(named([['kick','kick'],['snare','snare'],['hat','hihat']])).catch(()=>[]),
+    Promise.allSettled(named([['tom-high','tom1'],['tom-mid','tom2'],['tom-low','tom3']]))
+      .then(list=>list.filter(r=>r.status==='fulfilled').map(r=>r.value))
+  ]).then(([core,toms])=>core.length?Object.fromEntries([...core,...toms]):{});
   return kit;
 }
 async function renderHeavy(version){
@@ -237,7 +317,7 @@ async function renderHeavy(version){
   if(version!==revision)return;
   guitar=ctx.createBuffer(2,channels[0].length,RATE);
   channels.forEach((ch,i)=>guitar.copyToChannel(ch,i));
-  el('sound').textContent=rigName(job.options.rig)+' rig · '+el('tuning').value+' · rhythm double-tracked left and right, lead in the middle'+(show.drums.length && +el('drumLevel').value?Object.keys(drums).length?' · acoustic kit':' · synthesized kit (samples unavailable)':'');
+  el('sound').textContent=rigName(job.options.rig)+' rig · '+el('tuning').value+' · rhythm double-tracked left and right, lead in the middle'+(show.drums.length && +el('drumLevel').value?drums.kick?' · acoustic kit':' · synthesized kit (samples unavailable)':'');
   return guitar;
 }
 const KNOBS=['gain','bass','mid','treble','presence'],FEELS=['vibrato','slides','bends','delay','reverb'];
@@ -365,7 +445,7 @@ el('produce').onclick=async()=>{
     const key=estimateKey(piece.chords.map(c=>c.name).join(' '));
     const response=await fetch('/api/producer',{method:'POST',headers,body:JSON.stringify({
       prompt:el('ask').value.trim(),title:el('title').textContent.slice(0,120),key,
-      bpm:Math.max(30,Math.min(300,bpm)),duration:Math.min(300,original.duration),tuning:el('tuning').value,
+      bpm:Math.max(30,Math.min(300,bpm)),meter:grid.sig,duration:Math.min(300,original.duration),tuning:el('tuning').value,
       sections:describe(piece),confirmed:true
     })});
     const result=await response.json().catch(()=>({}));
@@ -420,7 +500,7 @@ function stop(){
   el('film').pause();
   cancelAnimationFrame(frame);
   for(const src of playing)src.stop();
-  playing=[];el('play').textContent='Play';
+  playing=[];el('play').textContent='Play';el('sheet-play').textContent='Play recording';el('score-listen').textContent='Listen to score';
 }
 async function play(){
   const id=++request;
@@ -428,22 +508,27 @@ async function play(){
   try{
     await ctx.resume();
     const mix=el('mix').value;
-    const buffers=mix==='Original'?[original]:mix==='Both'?[original,await renderGuitar()]:[await renderGuitar()];
+    // The score alone is played as read, at a steady tempo, on its own clock; the page keeps the
+    // recording's clock, so the two are mapped through the bar and beat.
+    const reading=mix==='Score'?await readScore():null;
+    const buffers=reading?[reading.buffer]:mix==='Original'?[original]:mix==='Both'?[original,await renderGuitar()]:mix==='Score+Original'?[original,await renderScore()]:[await renderGuitar()];
     if(id!==request)return;
     const offset=+el('seek').value>=original.duration-.01?0:+el('seek').value;
+    const from=reading?Math.min(reading.duration-.05,Math.max(0,secondsAt({clock:reading.clock},quartersAt(score,offset)))):offset;
     const at=ctx.currentTime+.04;
-    started=at-offset;
+    started=at-from;
     for(const buffer of buffers){
       const src=ctx.createBufferSource(),gain=ctx.createGain();
       src.buffer=buffer;gain.gain.value=buffers.length===2?.55:1;
-      src.connect(gain).connect(output(ctx));src.start(at,offset);playing.push(src);
+      src.connect(gain).connect(output(ctx));src.start(at,from);playing.push(src);
     }
     const film=el('film');
-    if(!film.hidden && film.src){film.currentTime=offset;film.play().catch(()=>{})}
-    el('play').textContent='Pause';
+    if(!reading && !film.hidden && film.src){film.currentTime=offset;film.play().catch(()=>{})}
+    el('play').textContent='Pause';(mix.startsWith('Score')?el('score-listen'):el('sheet-play')).textContent='Pause';
     function update(){
-      const t=Math.max(offset,ctx.currentTime-started);
-      if(t>=original.duration){stop();display(0);return}
+      const a=Math.max(from,ctx.currentTime-started);
+      const t=reading?Math.min(original.duration,Math.max(0,secondsAt(score,quartersAt({clock:reading.clock},a)))):a;
+      if(reading?a>=reading.duration:t>=original.duration){stop();display(0);return}
       display(t);frame=requestAnimationFrame(update);
     }
     update();
@@ -460,6 +545,8 @@ el('seek').oninput=()=>jump(+el('seek').value);
 el('mix').onchange=()=>jump(+el('seek').value);
 for(const id of ['style','reach','capo']) el(id).onchange=replan;
 el('demo').onclick=()=>load();
+// Another model hears the same recording again.
+el('model').onchange=()=>{if(loadedOnce && el('ai').checked)load(loadedFile)};
 el('pick').onclick=()=>el('file').click();
 el('file').onchange=e=>{const file=e.target.files[0];if(file)load(file);e.target.value=''};
 el('drop').ondragover=e=>{e.preventDefault();el('drop').classList.add('over')};
@@ -472,16 +559,25 @@ function save(data,ext,type){
   a.click();setTimeout(()=>URL.revokeObjectURL(a.href),30000);
 }
 el('tab').onclick=()=>{
-  const heavyTab=el('style').value==='Heavy';
-  let text=el('title').textContent+' · '+el('style').value+(heavyTab?' · '+el('tuning').value+' · '+el('part').value:'')+' · capo '+el('capo').value+' · '+bpm+' BPM\n';
-  for(let i=0;i<groups.length;i+=16){
-    const block=groups.slice(i,i+16).map(lines);
-    text+='\n'+groups[i][0].time.toFixed(2)+' s\n';
-    names(strings()).forEach((s,j)=>text+=s.padEnd(2)+'|'+block.map(row=>row[j]).join('')+'|\n');
-  }
-  save(text,'txt','text/plain');
+  const heavyTab=el('style').value==='Heavy',legend=tabLegend(tab);
+  const heading=[el('title').textContent+' · '+el('style').selectedOptions[0].text+(heavyTab?' · '+el('tuning').value+' · '+el('part').value:'')+' · capo '+el('capo').value,
+    grid.sig+' · about '+grid.bpm+(grid.meter.beat===3?' dotted-quarter':'')+' beats a minute · bars and chords are estimates'];
+  if(legend)heading.push(legend);
+  save(tabText(tab,names(strings()),heading),'txt','text/plain');
 };
-el('midi').onclick=()=>save(midi(groups,bpm),'mid','audio/midi');
+// The General MIDI guitar nearest the sound: clean, overdriven or distortion.
+function program(){
+  if(el('style').value!=='Heavy')return 27;
+  const rig=readRig();
+  return rig.clean?27:rig.fuzz || rig.gain>=6?30:29;
+}
+el('midi').onclick=()=>save(midi(groups,tabGrid,program()),'mid','audio/midi');
+// The count and where the bar lines fall change the tab and the MIDI file, and for the band cover
+// the drums too, which then play again from where they were.
+const recount=()=>{countBars();drawSheet();if(el('style').value==='Heavy')replan();else drawTab()};
+el('meter').onchange=()=>{barShift=0;recount()};
+el('bar-back').onclick=()=>{barShift--;recount()};
+el('bar-on').onclick=()=>{barShift++;recount()};
 el('wav').onclick=async()=>{
   const version=revision;
   try{const buffer=await renderGuitar();if(version===revision)save(wav(buffer),'wav','audio/wav')}
@@ -504,3 +600,58 @@ el('identify').onclick=async()=>{
   }catch(e){if(ref===original)el('match').textContent=e.message}
   finally{el('identify').disabled=false}
 };
+
+// The score's own controls. Time and the bar lines are shared with the tab and the band.
+el('sheet-meter').onchange=()=>{el('meter').value=el('sheet-meter').value;barShift=0;recount()};
+el('sheet-back').onclick=()=>{barShift--;recount()};
+el('sheet-on').onclick=()=>{barShift++;recount()};
+for(const id of ['sheet-key','sheet-pedal','sheet-dynamics','sheet-chords'])el(id).onchange=()=>{if(heavy)drawSheet()};
+el('sheet-play').onclick=()=>{
+  if(el('play').textContent!=='Play'){stop();return}
+  el('mix').value='Original';
+  play();
+};
+// The score read at a steady tempo, as a pianist would play it from the page: the buffer, how
+// long it lasts and its clock.
+async function readScore(){
+  if(scoreReading)return scoreReading;
+  const mine=score,clock=steadyClock(score),written=writtenNotes(score,{steady:true});
+  let samples=new Map();
+  el('sheet-status').textContent='Loading piano samples…';
+  try{samples=await pianoSamples(written.map(n=>n.pitch),rate)}catch{}
+  if(mine!==score)return readScore();
+  const duration=Math.max(...written.map(n=>n.time+n.duration),1)+1.5;
+  const buffer=ctx.createBuffer(1,Math.ceil(duration*rate),rate);
+  buffer.copyToChannel(renderPiano(written,duration,rate,samples),0);
+  const beat=score.tempo.dotted?'♩.':'♩';
+  el('sheet-status').textContent=(samples.size?'Acoustic grand (FluidR3)':'Synthesized piano (samples unavailable)')+' reading the '+written.length+' notes of the score at a steady '+beat+' = '+score.tempo.bpm+
+    ', easing only at a rit., a fermata and the final bar. Choose "Score and original" under Listen to to hear it on the pianist\'s own beat against the recording.';
+  return scoreReading={buffer,duration:buffer.duration,clock};
+}
+// What the score says, played on a piano: the written notes on the pianist's beat, so it can be
+// heard against the recording (choose "Score and original" under Listen to).
+async function renderScore(){
+  if(scoreAudio)return scoreAudio;
+  const written=writtenNotes(score),mine=score;
+  let samples=new Map();
+  el('sheet-status').textContent='Loading piano samples…';
+  try{samples=await pianoSamples(written.map(n=>n.pitch),rate)}catch{}
+  if(mine!==score)return renderScore();
+  const buffer=ctx.createBuffer(1,original.length,rate);
+  buffer.copyToChannel(renderPiano(written,original.duration,rate,samples),0);
+  el('sheet-status').textContent=(samples.size?'Acoustic grand (FluidR3)':'Synthesized piano (samples unavailable)')+' playing the '+written.length+' notes written in the score, on the pianist\'s beat.';
+  return scoreAudio=buffer;
+}
+el('score-listen').onclick=()=>{
+  if(el('play').textContent!=='Play'){stop();return}
+  if(!el('mix').value.startsWith('Score'))el('mix').value='Score';
+  play();
+};
+const saveAs=(data,name,type)=>{
+  const a=document.createElement('a');
+  a.href=URL.createObjectURL(new Blob([data],{type}));
+  a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),30000);
+};
+el('musicxml').onclick=()=>{if(scoreXML)saveAs(scoreXML,el('title').textContent+'-piano.musicxml','application/vnd.recordare.musicxml+xml')};
+el('piano-midi').onclick=()=>{if(score)saveAs(midi([notes],score.grid,0),el('title').textContent+'-piano.mid','audio/midi')};
+el('print').onclick=()=>sheet.print(el('title').textContent);

@@ -172,12 +172,25 @@ export function bassTrack(events,length,rate){
   return out;
 }
 
-// Drum voices. Recorded kick, snare and hat when the page could load them, synthesized
+// Drum voices. Recorded kick, snare, hat and toms when the page could load them, synthesized
 // otherwise. Cymbals are always synthesized: a cluster of detuned square waves and noise.
+// Synthesized toms sit at the pitches of the recorded ones.
+const TOMS={'tom-high':150,'tom-mid':108,'tom-low':75};
+export const DRUM_VOICES=['kick','snare','hat','crash','ride',...Object.keys(TOMS)];
 function synthDrum(voice,rate,seed){
-  const seconds={kick:.5,snare:.4,hat:.12,crash:2.4,ride:1}[voice],out=new Float32Array(Math.round(seconds*rate));
+  const seconds={kick:.5,snare:.4,hat:.12,crash:2.4,ride:1}[voice]??.9,out=new Float32Array(Math.round(seconds*rate));
   const noise=random(seed);
-  if(voice==='kick'){
+  if(voice in TOMS){
+    // A skin that drops a little in pitch as it settles, with the stick's crack on top.
+    const pitch=TOMS[voice];
+    let phase=0,low=0;
+    for(let i=0;i<out.length;i++){
+      const t=i/rate,n=noise();
+      low+=.3*(n-low);
+      phase+=2*Math.PI*pitch*(1+.5*Math.exp(-t*22))/rate;
+      out[i]=(Math.sin(phase)+.2*Math.sin(1.59*phase))*Math.exp(-t*(4+pitch/40))+.4*(n-low)*Math.exp(-t*45);
+    }
+  }else if(voice==='kick'){
     let phase=0;
     for(let i=0;i<out.length;i++){
       const t=i/rate;
@@ -209,7 +222,7 @@ function synthDrum(voice,rate,seed){
 }
 function drumVoices(rate,kit={}){
   const voices={};
-  for(const voice of ['kick','snare','hat','crash','ride'])voices[voice]=kit[voice]?.length?Float32Array.from(kit[voice]):synthDrum(voice,rate,voice.length*97);
+  for(const voice of DRUM_VOICES)voices[voice]=kit[voice]?.length?Float32Array.from(kit[voice]):synthDrum(voice,rate,voice.length*97);
   // A metal kick needs its beater: a short click on top of whatever kick there is.
   const click=random(5);
   for(let i=0;i<rate*.004;i++)voices.kick[i]+=.5*click()*(1-i/(rate*.004));
@@ -227,7 +240,8 @@ export function drumTrack(events,length,rate,kit){
   // Fast double-kick stays punchy rather than booming: each hit is quieter and shorter.
   const kicks=events.filter(e=>e.voice==='kick').map(e=>e.time);
   const busy=t=>{const i=kicks.indexOf(t);return i>0 && t-kicks[i-1]<.3};
-  const gains={kick:.95,snare:.8,hat:.42,crash:.42,ride:.3},pans={kick:0,snare:.04,hat:.4,crash:-.45,ride:.45};
+  const gains={kick:.95,snare:.8,hat:.42,crash:.42,ride:.3,'tom-high':.7,'tom-mid':.72,'tom-low':.78};
+  const pans={kick:0,snare:.04,hat:.4,crash:-.45,ride:.45,'tom-high':.18,'tom-mid':-.06,'tom-low':-.32};
   let side=1;
   for(const e of events){
     const sound=voices[e.voice],start=Math.round(e.time*rate);
