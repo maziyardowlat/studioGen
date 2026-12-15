@@ -15,7 +15,7 @@ const QUALITIES = {
   '': [0, 4, 7], maj: [0, 4, 7], M: [0, 4, 7], m: [0, 3, 7], min: [0, 3, 7], '-': [0, 3, 7],
   5: [0, 7], 6: [0, 4, 7, 9], m6: [0, 3, 7, 9], 7: [0, 4, 7, 10], maj7: [0, 4, 7, 11], M7: [0, 4, 7, 11],
   m7: [0, 3, 7, 10], min7: [0, 3, 7, 10], dim: [0, 3, 6], dim7: [0, 3, 6, 9], aug: [0, 4, 8], '+': [0, 4, 8],
-  sus2: [0, 2, 7], sus4: [0, 5, 7], sus: [0, 5, 7], add9: [0, 4, 7, 14], 9: [0, 4, 7, 10, 14], m9: [0, 3, 7, 10, 14],
+  sus2: [0, 2, 7], sus4: [0, 5, 7], sus: [0, 5, 7], add9: [0, 4, 7, 14], 9: [0, 4, 7, 10, 14], m9: [0, 3, 7, 10, 14], maj9: [0, 4, 7, 11, 14], M9: [0, 4, 7, 11, 14],
 };
 const pitchClass = (letter, accidental) => (LETTERS[letter] + (accidental === '#' || accidental === '♯' ? 1 : accidental === 'b' || accidental === '♭' ? -1 : 0) + 12) % 12;
 
@@ -70,14 +70,38 @@ export const STYLES = {
 };
 // Who plays when you take a part: the band is everyone else.
 export const lineup = you => PARTS.filter(part => part !== you);
+// A drums-only song leaves the band as just a drummer, or nobody but the count-in if you are it.
+export const bandParts = (you, drumsOnly = false) => drumsOnly ? (you === 'drums' ? [] : ['drums']) : lineup(you);
 
 export const DEFAULT_SONGS = [
-  { id: 'example-pop-punk', name: 'Pop-punk in G', style: 'pop-punk', bpm: 98, chords: 'G D Em C', beatsPerChord: 2 },
-  { id: 'example-rock', name: 'Rock in A', style: 'rock', bpm: 120, chords: 'A D E D', beatsPerChord: 4 },
-  { id: 'example-ballad', name: 'Ballad in C', style: 'ballad', bpm: 70, chords: 'C Am F G', beatsPerChord: 4 },
-  { id: 'example-funk', name: 'Funk in E minor', style: 'funk', bpm: 100, chords: 'Em7 A7', beatsPerChord: 8 },
-  { id: 'example-blues', name: '12-bar blues in A', style: 'shuffle', bpm: 96, chords: 'A7 A7 A7 A7 D7 D7 A7 A7 E7 D7 A7 E7', beatsPerChord: 4 },
+  { id: 'example-pop-punk', name: 'Pop-punk in G', style: 'pop-punk', bpm: 98, chords: 'G D Em C', beatsPerChord: 2, drumsOnly: false },
+  { id: 'example-rock', name: 'Rock in A', style: 'rock', bpm: 120, chords: 'A D E D', beatsPerChord: 4, drumsOnly: false },
+  { id: 'example-ballad', name: 'Ballad in C', style: 'ballad', bpm: 70, chords: 'C Am F G', beatsPerChord: 4, drumsOnly: false },
+  { id: 'example-funk', name: 'Funk in E minor', style: 'funk', bpm: 100, chords: 'Em7 A7', beatsPerChord: 8, drumsOnly: false },
+  { id: 'example-blues', name: '12-bar blues in A', style: 'shuffle', bpm: 96, chords: 'A7 A7 A7 A7 D7 D7 A7 A7 E7 D7 A7 E7', beatsPerChord: 4, drumsOnly: false },
+  // Its chords and tempo only: Dm, G and Am a bar each, then F and Am/E sharing a bar. How long
+  // each chord lasts is a guess, as the published chord chart does not say.
+  { id: 'preset-veridis-quo', name: 'Veridis Quo (Daft Punk)', style: 'ballad', bpm: 107, chords: 'Dm Dm G G Am Am F Am/E', beatsPerChord: 2, drumsOnly: false },
+  // Drums under the main riff, played by you. The riff's chords (in G, so the usual shapes fit
+  // standard tuning; the record is tuned down to F♯) keep the stage's chord display in step.
+  // Half a bar per chord is a guess.
+  { id: 'preset-tonight-tonight', name: 'Tonight, Tonight · main riff (Smashing Pumpkins)', style: 'rock', bpm: 150, beatsPerChord: 2, drumsOnly: true,
+    chords: 'G Gsus4 G Gsus4 Em7 Cadd9 Em7 Cadd9' },
+  // Drums under your guitar, in G as the no-capo chord charts give it (the capo-7 shapes C, C/B,
+  // Am7, Fmaj7 land in the same key). Its chords and tempo only; a bar per chord is a guess.
+  { id: 'preset-cherry', name: 'Cherry (Harry Styles)', style: 'ballad', bpm: 96, chords: 'G Bm/F# Em7 Cmaj9', beatsPerChord: 4, drumsOnly: true },
 ];
+// The songs to list: the ones saved in this browser, plus any built-in song added since,
+// unless the player deleted it. A saved built-in song the player never edited is replaced by
+// the current version, so a corrected preset reaches browsers that saved the old one.
+// With nothing saved, the built-in songs.
+export function mergeSongs(saved, removed = []) {
+  const builtIn = new Map(DEFAULT_SONGS.map(song => [song.id, song]));
+  const songs = (Array.isArray(saved) ? saved : []).map(song => normalizeSong(builtIn.has(song?.id) && song.edited !== true ? builtIn.get(song.id) : song)).filter(song => song.id);
+  const known = new Set(songs.map(song => song.id)), gone = new Set(Array.isArray(removed) ? removed : []);
+  for (const song of DEFAULT_SONGS) if (!known.has(song.id) && !gone.has(song.id)) songs.push(normalizeSong(song));
+  return songs.length ? songs : DEFAULT_SONGS.map(normalizeSong);
+}
 
 // Fills in and bounds whatever a stored or typed song holds.
 export function normalizeSong(song = {}) {
@@ -88,6 +112,10 @@ export function normalizeSong(song = {}) {
     bpm: Number.isFinite(bpm) ? Math.min(TEMPO.max, Math.max(TEMPO.min, bpm)) : 100,
     chords: String(song.chords || '').trim().slice(0, 400),
     beatsPerChord: CHORD_LENGTHS.includes(Number(song.beatsPerChord)) ? Number(song.beatsPerChord) : 4,
+    // The chords still drive the bar and chord shown on the stage when the band is drums only.
+    drumsOnly: song.drumsOnly === true,
+    // Set on a built-in song once the player has changed it, so later versions of it leave theirs alone.
+    ...(song.edited === true ? { edited: true } : {}),
   };
 }
 
@@ -121,7 +149,7 @@ export class Arrangement {
     this.style = STYLES[this.song.style];
     this.chords = parseProgression(this.song.chords).chords;
     this.beat = 60 / this.song.bpm; this.barSeconds = this.beat * BEATS_PER_BAR;
-    this.playing = new Set(lineup(this.you));
+    this.playing = new Set(bandParts(this.you, this.song.drumsOnly));
   }
   get countIn() { return this.barSeconds; }
   // A swung style lands each off-beat eighth late: at `swing` of the beat instead of half way.

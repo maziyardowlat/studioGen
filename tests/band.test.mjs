@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Arrangement, STYLES, DEFAULT_SONGS, PARTS, parseChord, parseProgression, normalizeSong, lineup, pianoVoicing, guitarVoicing, pluck, midiHz } from '../src/band.js';
+import { Arrangement, STYLES, DEFAULT_SONGS, PARTS, mergeSongs, bandParts, parseChord, parseProgression, normalizeSong, lineup, pianoVoicing, guitarVoicing, pluck, midiHz } from '../src/band.js';
 import { BandScene, BAND_LIMIT } from '../src/band-view.js';
 
 const song = extra => ({ id: 't', name: 'Test', style: 'pop-punk', bpm: 120, chords: 'G D Em C', beatsPerChord: 4, ...extra });
@@ -17,6 +17,7 @@ test('chord symbols are read with their root, bass and intervals', () => {
   assert.equal(parseChord('D/F#').bass, 6);
   assert.deepEqual(parseChord('A5').intervals, [0, 7]);
   assert.deepEqual(parseChord('Dsus4').intervals, [0, 5, 7]);
+  assert.deepEqual(parseChord('Cmaj9').intervals, [0, 4, 7, 11, 14]);
   for (const bad of ['H', 'g', 'Gxyz', '', 'C/X']) assert.equal(parseChord(bad), null, bad);
 });
 
@@ -41,6 +42,52 @@ test('every example song parses fully and uses a known style', () => {
     assert.ok(STYLES[example.style], example.name);
     assert.deepEqual(normalizeSong(example), example, example.name);
   }
+});
+
+test('built-in songs added later join the saved list, unless the player deleted them', () => {
+  const ids = songs => songs.map(song => song.id);
+  assert.deepEqual(ids(mergeSongs(null)), ids(DEFAULT_SONGS));
+  const saved = [{ ...DEFAULT_SONGS[0], name: 'Renamed', edited: true }, { id: 'mine', name: 'Mine', chords: 'C G' }, { ...DEFAULT_SONGS[1], bpm: 61 }];
+  const merged = mergeSongs(saved);
+  assert.deepEqual(ids(merged).slice(0, 3), ['example-pop-punk', 'mine', 'example-rock']);
+  assert.equal(merged[0].name, 'Renamed', 'a built-in song the player edited keeps their version');
+  assert.equal(merged[2].bpm, DEFAULT_SONGS[1].bpm, 'an unedited copy of a built-in song is brought up to date');
+  assert.equal(merged[1].edited, undefined);
+  assert.ok(ids(merged).includes('preset-veridis-quo'));
+  assert.equal(new Set(ids(merged)).size, merged.length, 'nothing is listed twice');
+  assert.ok(!ids(mergeSongs(saved, ['preset-veridis-quo'])).includes('preset-veridis-quo'));
+  assert.deepEqual(ids(mergeSongs([], ids(DEFAULT_SONGS))), ids(DEFAULT_SONGS), 'never an empty list');
+});
+
+test('the Veridis Quo preset gives Dm, G and Am a bar each and splits the last bar', () => {
+  const preset = DEFAULT_SONGS.find(song => song.id === 'preset-veridis-quo'), arrangement = new Arrangement(preset, 'guitar');
+  const at = beat => arrangement.chordAt(beat).name;
+  assert.deepEqual([0, 4, 8, 12, 14, 16].map(at), ['Dm', 'G', 'Am', 'F', 'Am/E', 'Dm']);
+  assert.equal(parseChord('Am/E').bass, 4);
+});
+
+test('the Tonight, Tonight preset is drums only under the main riff', () => {
+  const preset = DEFAULT_SONGS.find(song => song.id === 'preset-tonight-tonight'), arrangement = new Arrangement(preset, 'guitar');
+  const events = arrangement.eventsBetween(0, arrangement.barSeconds * 9);
+  assert.ok(events.length > 0 && events.every(event => event.part === 'drums'));
+  assert.deepEqual([0, 2, 4, 8, 10, 16].map(beat => arrangement.chordAt(beat).name), ['G', 'Gsus4', 'G', 'Em7', 'Cadd9', 'G']);
+  assert.equal(arrangement.position(arrangement.countIn + arrangement.beat * 8.5).chord.name, 'Em7', 'the stage still follows the riff');
+});
+
+test('a drums-only song leaves just a drummer, or only the count-in when you play drums', () => {
+  assert.deepEqual(bandParts('guitar', true), ['drums']);
+  assert.deepEqual(bandParts('drums', true), []);
+  assert.deepEqual(bandParts('piano'), ['drums', 'guitar']);
+  const yours = new Arrangement(song({ drumsOnly: true }), 'drums'), heard = yours.eventsBetween(0, yours.barSeconds * 4);
+  assert.deepEqual([...new Set(heard.map(event => event.voice))], ['stick']);
+  assert.equal(normalizeSong({ drumsOnly: 'yes' }).drumsOnly, false, 'only a real true counts');
+});
+
+test('the Cherry preset is drums only over G, Bm/F#, Em7 and Cmaj9', () => {
+  const preset = DEFAULT_SONGS.find(song => song.id === 'preset-cherry'), arrangement = new Arrangement(preset, 'guitar');
+  assert.deepEqual([0, 4, 8, 12, 16].map(beat => arrangement.chordAt(beat).name), ['G', 'Bm/F#', 'Em7', 'Cmaj9', 'G']);
+  assert.ok(arrangement.eventsBetween(0, arrangement.barSeconds * 6).every(event => event.part === 'drums'));
+  assert.equal(parseChord('Bm/F#').bass, 6);
 });
 
 test('every style pattern is one bar of sixteen known symbols', () => {

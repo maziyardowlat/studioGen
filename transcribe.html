@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Transcribe · Formant</title><link rel="stylesheet" href="/src/session.css">
+<style>
+section+section{margin-top:16px}
+.row{flex-wrap:wrap}
+.row label{min-width:114px}
+#strip{display:flex;overflow-x:auto;padding:8px 0 14px}
+#strip button,#keys{white-space:pre;font:15px/26px monospace;padding:5px 0;border:0;border-radius:0;background:transparent;color:#edefe7}
+#strip button:hover,#strip button.current{background:var(--lime);color:#121512;border-radius:6px}
+#keys{color:var(--lime);padding-right:10px}
+.neck{display:flex;align-items:center}
+#strip{flex:1}
+#chords{max-height:65px;overflow:auto;word-spacing:10px}
+#status{margin-top:14px}
+#seek{min-width:100px}
+#file{display:none}
+#title{font:24px Georgia}
+nav a{font:14px system-ui;letter-spacing:0}
+#drop{border:1px dashed #69745c}
+#drop.over{border-color:var(--lime)}
+</style></head>
+<body><main>
+<header><a href="/">formant<span>.</span></a><nav><a href="/session.html">Session Band ↗</a></nav></header>
+<h1>Transcribe<span>.</span></h1>
+<p>Turn a piano performance into guitar tab. Start with a clear solo recording.</p>
+<section id="drop">
+<div class="row"><strong id="name">Drop audio or video here</strong><button id="demo">Try piano demo</button><button id="pick" aria-controls="file">Import recording</button><input id="file" type="file" accept="audio/*,video/*,.mov,.m4a"></div>
+<p>MOV, MP4, M4A, MP3 or WAV · 5 minutes · 300 MB</p>
+<label class="follow"><input type="checkbox" id="ai" checked>Use Basic Pitch AI on this device. Downloads the model and code on demand.</label>
+<output id="status" role="status">Audio stays here unless you choose song identification.</output>
+</section>
+<section id="results" hidden>
+<div class="row"><strong id="title"></strong><small id="tempo"></small></div>
+<p id="mode"></p><p id="chords"></p>
+<details><summary>Identify song</summary>
+<p>Send up to 10 seconds from the playhead to ACRCloud. Requires a configured local server. Covers can return an incorrect match.</p>
+<button id="identify">Send excerpt and look up title</button> <output id="match"></output></details>
+</section>
+<section id="editor" hidden>
+<div class="row">
+<label>Arrangement<select id="style"><option value="Smooth">Smooth electric</option><option>Fingerstyle</option><option>Faithful</option><option>Melody</option><option>Rhythm</option></select></label>
+<label>Reach<select id="reach"><option>Standard</option><option>Easy</option></select></label>
+<label>Capo<select id="capo"><option value="0">None</option></select></label>
+<label>Listen to<select id="mix"><option>Guitar</option><option>Original</option><option>Both</option></select></label>
+</div>
+<div class="row">
+<label>Electric guitar<select id="voice"><option>Clean samples</option><option>Local pickup</option></select></label>
+<label>Chorus · <output id="depth">48%</output><input style="display:block;width:100%" id="chorus" type="range" min="0" max="85" value="48"></label>
+<label>Room · <output id="space">18%</output><input style="display:block;width:100%" id="room" type="range" min="0" max="45" value="18"></label>
+</div>
+<p id="sound" role="status">Clean electric samples download on first play. Local pickup works offline.</p>
+<div class="row"><button id="play">Play</button><input type="range" id="seek" aria-label="Playback position" min="0" step=".01" value="0"><output id="clock"></output></div>
+<div class="neck"><div id="keys">e<br>B<br>G<br>D<br>A<br>E</div><div id="strip" aria-label="Tab positions"></div></div>
+<p id="info"></p><p><span id="suggestion"></span> <output id="tone"></output></p>
+<div class="row"><button id="tab">Tab ↓</button><button id="midi">MIDI ↓</button><button id="wav">Guitar WAV ↓</button></div>
+</section>
+</main><script type="module" src="/src/transcribe.js"></script></body></html>

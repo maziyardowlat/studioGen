@@ -4,7 +4,7 @@ import { cp, mkdir, readdir, rm } from 'node:fs/promises';
 await rm('site', { recursive: true, force: true });
 await mkdir('site/src', { recursive: true });
 await mkdir('site/lab/assets', { recursive: true });
-for (const page of ['index.html', 'worlds.html', 'lab.html']) await cp(page, 'site/' + page);
+for (const page of ['index.html', 'session.html', 'transcribe.html', 'worlds.html', 'lab.html']) await cp(page, 'site/' + page);
 for (const file of await readdir('src')) if (/^[a-z-]+\.(js|css)$/.test(file)) await cp('src/' + file, 'site/src/' + file);
 // The lab: its scripts and the stand-in pictures it shows until a real one is painted.
 for (const file of await readdir('lab')) if (/^[a-z-]+\.(js|css)$/.test(file)) await cp('lab/' + file, 'site/lab/' + file);

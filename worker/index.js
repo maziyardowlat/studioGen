@@ -5,6 +5,7 @@ export function createWorker(handleArtworkRequest, assets) {
   return {
     async fetch(request, env) {
       const url = new URL(request.url);
+      if(url.pathname==='/api/arrange')return arrange(request,{...env,REQUIRE_INVITE:true});
       if(url.pathname.startsWith('/api/'))return handleArtworkRequest(request,{...env,REQUIRE_INVITE:true});
       const asset=assets[url.pathname==='/'?'/index.html':url.pathname];
       if(!asset)return new Response('Not found',{status:404});

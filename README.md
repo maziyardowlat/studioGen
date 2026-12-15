@@ -61,7 +61,7 @@ Things to know before relying on it:
 
 Under **Play along** in the side panel, pick a song and the part you play (guitar, piano or drums), then **Start the band** (or press **B**). The band plays the other two parts, counts you in with four clicks, and loops the song with a fill and a crash every eight bars until you stop it. The pill on the stage shows the bar, the beat, the current chord and the next one.
 
-- **A song is a tempo, a style and chords.** Click **New** or **Edit** to set the name, style (pop-punk, rock, ballad, funk or shuffle), tempo, chords such as `G D Em C` or `F#m7 Bb D/F#`, and how long each chord lasts (half a bar, one bar or two). Songs are kept in this browser. A few examples are built in; nothing from a real recording is used.
+- **A song is a tempo, a style and chords.** Click **New** or **Edit** to set the name, style (pop-punk, rock, ballad, funk or shuffle), tempo, chords such as `G D Em C` or `F#m7 Bb D/F#`, and how long each chord lasts (half a bar, one bar or two). Tick **The band plays drums only** for just a drummer; the chords then only keep the stage's chord display in step. Songs are kept in this browser. A few examples are built in; nothing from a real recording is used.
 - **Everything is synthesised in the browser.** Drums come from noise and sine sweeps, the piano from a few soft oscillators, and the guitar from plucked strings, driven through a soft clipper in pop-punk and rock. It is a backing track in a song's feel, not the record.
 - **The band shows up as light, not paint.** Each hit is a brief glow over the picture and leaves nothing on the paper, so it never uses up the canvas or uncovers a mural. The kick pulses up from the bottom (in Living sky, the sun swells), the snare throws a splash (sparks off the hills), hi-hats leave specks (twinkles), a crash bursts in a ring (a shooting star), piano notes glow as orbs placed by pitch (lanterns), and each guitar string is a line of light in strum order.
 - **Use headphones.** The microphone takes no echo cancellation, so a band coming out of the speakers would be painted as your own playing. **Speakers** asks Chrome to cancel the band from the microphone instead; that also processes your own sound a little, and has not been tried with a real amp.
@@ -204,3 +204,50 @@ The 60-second demo traversed forest → city → storm → cosmos and faded to r
 ## Reactive effects
 
 The prepared AI paintings are animated with camera breathing, stronger light envelopes, moving mist, bounded note-burst particles, water/cloud refraction and foreground parallax. Forests use responsive light shafts and pollen, storms use smoke, ember trails and short lightning accents limited to at most one every 0.65 seconds, cosmos scenes use flowing auroras and glints, and cities use rain, neon washes and note-triggered puddle ripples. The same simulation is rendered into the live and recorded canvases. The reactivity revision reuses the prepared AI artwork and incurs no additional generation charges.
+
+## Session Band AI arranger
+
+For a second instance alongside an existing session, run `PORT=5175 npm run dev` and open http://localhost:5175/session.html. Set OPENAI_API_KEY in .env before launching. Hosted copies also require INVITE_CODES. The standalone HTML supports local presets only.
+
+Import a recording or choose Try demo. Check the tempo, first beat and repeating chords. Choose AI arranger, describe the feel and select a take. For example, try “Sparse half-time drums, syncopated octave bass, muted guitar on the offbeats and a fill every fourth bar.”
+
+Each click on Generate AI take makes a paid GPT-6 Luna request. OpenAI receives your prompt, chord symbols, tempo, bar count and take name. The browser synthesizes the returned score and mixes it with your recording locally. Up to eight bars of rhythm repeat against the full chord progression. Switching takes reuses saved scores until you change the inputs, load another recording or leave the page. Generating again replaces the selected take on success. Use Solo and Export mix to save individual parts.
+
+Invite allowance is debited by a fixed US$0.01 per request, independent of actual token billing. Provider refusals at the HTTP level restore the allowance. Timeouts and invalid scores may still incur charges.
+
+### Following a recording
+
+Session Band estimates the first audible attack, tracks nearby beats, and uses the same timing for chord detection and playback. Open **Band out of sync?** to shift the band by 50 ms, change its speed by 1%, or reanalyze. These controls reuse the selected arrangement without a new AI request. **Advanced settings** shows the estimated key, tempo, first beat and chords. Turn off **Follow tempo changes** for a fixed pulse. The tracker assumes 4/4 and one chord per bar. Pickups, syncopation, long pauses and abrupt tempo changes can throw it off.
+
+The tracker compares candidate beat sequences across the recording and penalizes sudden changes in tempo. AI takes play straight by default. Enable **Use AI swing on offbeats** under Advanced settings to hear the generated swing. **Drums earlier** and **Drums later** adjust only the drum track in 10 ms steps, up to 250 ms either way. These adjustments and swing changes reuse the current score locally.
+
+### Transcribe
+
+Open /transcribe.html with npm run dev or open dist/Transcribe.html after npm run build.
+Drop a solo piano file (up to 300 MB and five minutes). Basic Pitch runs in the browser
+using code from esm.sh and weights from jsDelivr. Uncheck AI before import to avoid
+downloads. The spectral fallback is less reliable with sustain, overtones and room noise.
+The importer also handles Apple QuickTime AAC-LC sample tables if native decoding fails.
+
+Compare Both with Original before exporting. Faithful tries up to six notes per attack,
+Fingerstyle prioritizes the outer voices, Melody takes the highest simultaneous pitch,
+and Rhythm plays estimated triads at strong attacks. Notes may change octave or be omitted
+to fit the selected reach. Easy limits frets to 0–5. Text tabs show attacks at equal
+spacing. MIDI and WAV carry the timing. The mode and four-beat chord estimates are guides.
+
+Optional title matching works only on the local development server. Configure ACR_HOST
+(e.g. identify-eu-west-1.acrcloud.com), ACR_KEY and ACR_SECRET in .env and restart.
+Use a project with cover recognition for piano covers. Only the explicit lookup button
+sends a WAV excerpt of up to ten seconds to ACRCloud and may use a paid request.
+
+Smooth electric is the default Transcribe arrangement. It merges short repeated
+detections and plays a main line with softer supporting notes. Clean samples
+downloads the FluidR3 GM electric guitar bank from gleitz.github.io on demand.
+Choose Local pickup for offline synthesis. Chorus and room affect both preview
+and WAV. MIDI and tabs carry the notes without the pedal effects.
+
+Session Band leaves space for piano slowdowns by default. During sustained tempo changes or very quiet beats, the drum kit rests and then returns gradually once two beats settle. Disable **Let drums drop out when I slow down** for continuous drums. This works locally on cached takes. Tempo-based breaks use **Follow tempo changes**. The electric guitar uses synthesized plucked strings, cabinet filtering and stereo chorus. The bass uses a low fundamental with separately decaying harmonics.
+
+### Recorded instruments
+
+Session Band defaults to recorded samples. The browser downloads [FluidR3 GM via MIDI.js](https://gleitz.github.io/midi-js-soundfonts/) clean and muted electric guitar and fingered electric bass, plus the [Tone.js acoustic kit](https://tonejs.github.io/audio/drum-samples/) from web-audio-samples. The sample hosts receive ordinary static requests without the recording or prompt. Assets are fetched at runtime and decoded in memory for reuse. Missing banks fall back individually to synthesis, with clean guitar used if muted samples are unavailable. Select Local synthesis before generating to avoid sample requests. Switching sounds reuses the arrangement without an AI request. Drum hits vary in level and tuning within each voice. They use a single recording per drum.

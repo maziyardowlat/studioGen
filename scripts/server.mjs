@@ -1,3 +1,5 @@
+import {identify} from '../server/identify.js';
+import { arrange } from '../server/arrange.js';
 import { createServer } from 'node:http';
 import { readFile, readdir } from 'node:fs/promises';
 import { resolve, extname, sep } from 'node:path';
@@ -27,6 +29,7 @@ const server = createServer(async (req, res) => {
     const host=req.headers.host;
     if(!/^(localhost|127\.0\.0\.1)(:\d+)?$/.test(host||'')){res.writeHead(403);res.end('Use localhost to open Formant.');return;}
     const url = new URL(req.url, 'http://' + host);
+    if(url.pathname==='/api/identify') return await identify(req,res,process.env);
     if(url.pathname.startsWith('/api/')){
       let body='';for await(const chunk of req){body+=chunk;if(body.length>4000){res.writeHead(413);res.end('Request too large');return;}}
       const request=new Request(url,{method:req.method,headers:req.headers,...(req.method==='POST'?{body}: {})});
@@ -36,7 +39,8 @@ const server = createServer(async (req, res) => {
         res.writeHead(response.status,Object.fromEntries(response.headers));res.end(Buffer.from(await response.arrayBuffer()));return;
       }
       // INVITE_CODES is optional here: set it in .env to try the invite-code flow on localhost.
-      const response=await handleArtworkRequest(request,{OPENAI_API_KEY:process.env.OPENAI_API_KEY,INVITE_CODES:process.env.INVITE_CODES});
+      const handler=url.pathname==='/api/arrange'?arrange:handleArtworkRequest;
+      const response=await handler(request,{OPENAI_API_KEY:process.env.OPENAI_API_KEY,INVITE_CODES:process.env.INVITE_CODES});
       res.writeHead(response.status,Object.fromEntries(response.headers));res.end(Buffer.from(await response.arrayBuffer()));return;
     }
     const path=url.pathname==='/'?'/index.html':decodeURIComponent(url.pathname);
@@ -54,7 +58,7 @@ const server = createServer(async (req, res) => {
       let body;try{body=await readFile(resolve(root,'lab/assets',standIn[1]));}catch{res.writeHead(404);res.end('Not found');return;}
       res.writeHead(200,{'Content-Type':imageType(standIn[1]),'Cache-Control':'no-cache','X-Content-Type-Options':'nosniff'});res.end(body);return;
     }
-    if(path!=='/index.html'&&path!=='/worlds.html'&&path!=='/lab.html'&&path!=='/artwork-pack.json'&&!/^\/(src|lab)\/[a-z-]+\.(js|css)$/.test(path)){res.writeHead(404);res.end('Not found');return;}
+    if(path!=='/index.html'&&path!=='/transcribe.html'&&path!=='/session.html'&&path!=='/worlds.html'&&path!=='/lab.html'&&path!=='/artwork-pack.json'&&!/^\/(src|lab)\/[a-z-]+\.(js|css)$/.test(path)){res.writeHead(404);res.end('Not found');return;}
     res.writeHead(200, { 'Content-Type': mime[extname(path)], 'Cache-Control': 'no-cache','X-Content-Type-Options':'nosniff' });
     res.end(await readFile(resolve(root,path==='/artwork-pack.json'?'public/artwork-pack.json':'.'+path)));
   } catch { if(!res.headersSent)res.writeHead(500);res.end('Request could not be completed.'); }

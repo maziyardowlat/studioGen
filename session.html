@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Session Band · Formant</title><link rel="stylesheet" href="/src/session.css"></head>
+<body><main>
+<header><a href="/">formant<span>.</span></a><a href="/transcribe.html"><small>TRANSCRIBE ↗</small></a></header>
+<h1>Session Band<span>.</span></h1>
+<p>Upload a recording. We’ll find the beat and chords. You choose the sound.</p>
+<section>
+<div class="row"><strong id="name">Your recording</strong><button id="demo">Try demo</button><label class="button">Import audio or video<input id="file" type="file" accept="audio/*,video/*,.mov,.m4a" hidden></label></div>
+<canvas width="1800" height="160" id="wave"></canvas>
+<div class="row"><button id="play" disabled>Play</button><input type="range" id="seek" aria-label="Position" value="0" step=".01" disabled><output id="clock">0:00</output></div>
+<p id="status" role="status">Try WAV, MP3, M4A or a browser-compatible video. Up to 5 minutes.</p>
+<details id="fix" hidden><summary>Band out of sync?</summary>
+<p>Choose what sounds wrong. Each tap makes a small adjustment to the whole band. No extra AI requests.</p>
+<div class="adjustments">
+<button id="early">Band starts too early</button><button id="late">Band starts too late</button>
+<button id="fast">Band plays too fast</button><button id="slow">Band plays too slowly</button>
+</div>
+<button id="analyze">Reanalyze recording</button>
+<div class="row"><button id="drum-earlier">Drums earlier</button><output id="drum-time">On beat</output><button id="drum-later">Drums later</button></div>
+<p>Move only the drums by 10 ms per tap. Reanalyze resets the offset.</p>
+<output id="change"></output>
+</details>
+</section>
+<div class="columns">
+<section><h2>01 &nbsp; Arrangement</h2>
+<label>Composer<select id="composer"><option value="local">Local presets</option><option value="ai">AI arranger · OpenAI</option></select></label>
+<div id="ai-info" hidden>
+<p>OpenAI receives the prompt, tempo, chords, bar count and take. Audio stays here. Each new arrangement uses one paid API request. Switching to a saved take is free.</p>
+<label id="invite-row" hidden>Invite code · US$0.01 allowance per request<input id="invite" type="password" autocomplete="off"></label>
+<p id="availability" role="status"></p>
+</div>
+<label>Describe the groove<textarea id="prompt" maxlength="600"  rows="2">Passionfruit, soft tropical drums and muted guitar</textarea></label>
+<p id="preset-help">Local presets respond to tropical, rock, funk, dreamy, soft, muted and energetic. Use the mixer to choose instruments.</p>
+<details id="advanced"><summary>Advanced settings</summary>
+<p id="key">Key estimate available after import.</p>
+<label class="follow"><input type="checkbox" id="follow" checked> Follow tempo changes</label>
+<label class="follow"><input type="checkbox" id="swing"> Use AI swing on offbeats</label>
+<div class="row"><label>BPM<input type="number" id="tempo" min="40" max="240" value="100" step=".01" required></label>
+<label>First beat (s)<input type="number" id="start" min="0" value="0" step=".001" required></label></div>
+<label>Chords · one per bar, repeating<input id="chords" placeholder="Em7  A  Dmaj7  Bm7"></label>
+</details>
+<button class="primary" id="generate" disabled>Generate backing tracks</button>
+</section>
+<section><h2>02 &nbsp; Mix</h2>
+<label>Take<select id="take"><option>Pocket</option><option>Offbeat</option><option>Full</option></select></label>
+<p id="score" aria-live="polite"></p>
+<label>Band feel<select id="feel"><option value="auto">Auto</option><option value="half">Half-time</option><option value="normal">Original rhythm</option></select></label>
+<p>Auto uses half-time for gentle prompts like Passionfruit at 85 BPM or above. Changing the feel keeps your timing and reuses the take.</p>
+<label>Instrument sounds<select id="sounds"><option value="samples">Recorded samples</option><option value="synth">Local synthesis</option></select></label>
+<p id="bank-status" role="status">Downloads FluidR3 instruments and Tone.js drums on first use. Your recording stays local.</p>
+<label class="follow"><input type="checkbox" id="breaks" checked> Let drums drop out when I slow down</label>
+<p>Drums ease back in when your playing settles. Turn off for a continuous beat.</p>
+<div id="tracks"></div>
+<button class="primary" id="save" disabled>Export mix · WAV ↓</button>
+</section></div></main><script type="module" src="/src/session.js"></script></body></html>

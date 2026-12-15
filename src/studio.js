@@ -11,7 +11,7 @@ import { SkyScene, SessionProfile } from './sky.js';
 import { SkyView } from './sky-view.js';
 import { BandPlayer } from './band-audio.js';
 import { BandScene } from './band-view.js';
-import { STYLES, DEFAULT_SONGS, PARTS, normalizeSong, parseProgression, lineup } from './band.js';
+import { STYLES, DEFAULT_SONGS, PARTS, normalizeSong, mergeSongs, parseProgression, bandParts } from './band.js';
 
 const $ = id => document.getElementById(id);
 function el(tag, props = {}, ...children) {
@@ -83,13 +83,13 @@ async function toggleDemo() {
 // A song is a tempo, a style and its chords; the band plays every part except yours.
 // Songs and these choices are kept in this browser.
 const SONGS_KEY = 'formant.songs', BAND_KEY = 'formant.band';
-const play = { songs: [], songId: '', you: 'guitar', listen: 'headphones', starting: false, editing: null, deleteArmed: false };
+const play = { songs: [], removed: [], songId: '', you: 'guitar', listen: 'headphones', starting: false, editing: null, deleteArmed: false };
 const currentSong = () => play.songs.find(song => song.id === play.songId) || play.songs[0];
 function loadBand() {
   let songs = null, settings = {};
   try { songs = JSON.parse(localStorage.getItem(SONGS_KEY)); settings = JSON.parse(localStorage.getItem(BAND_KEY)) || {}; } catch { /* Start from the examples. */ }
-  play.songs = (Array.isArray(songs) ? songs : []).map(normalizeSong).filter(song => song.id);
-  if (!play.songs.length) play.songs = DEFAULT_SONGS.map(normalizeSong);
+  play.removed = Array.isArray(settings.removed) ? settings.removed.filter(id => typeof id === 'string') : [];
+  play.songs = mergeSongs(songs, play.removed);
   play.songId = play.songs.some(song => song.id === settings.song) ? settings.song : play.songs[0].id;
   if (PARTS.includes(settings.you)) play.you = settings.you;
   if (settings.listen === 'speakers') play.listen = 'speakers';
@@ -100,14 +100,14 @@ function loadBand() {
 function saveBand() {
   try {
     localStorage.setItem(SONGS_KEY, JSON.stringify(play.songs));
-    localStorage.setItem(BAND_KEY, JSON.stringify({ song: play.songId, you: play.you, listen: play.listen, volume: band.volume }));
+    localStorage.setItem(BAND_KEY, JSON.stringify({ song: play.songId, you: play.you, listen: play.listen, volume: band.volume, removed: play.removed }));
   } catch { /* The choices last for this visit only. */ }
 }
 function describeSong(song) {
   const { chords, unknown } = parseProgression(song.chords);
   const length = { 2: 'half a bar', 4: 'a bar', 8: 'two bars' }[song.beatsPerChord];
   const harmony = chords.length ? `${chords.map(chord => chord.name).join(' ')} · ${length} each` : 'no chords, so drums only';
-  return `${STYLES[song.style].name} · ${song.bpm} BPM · ${harmony}${unknown.length ? ` · skipped ${unknown.join(', ')}` : ''}`;
+  return `${STYLES[song.style].name} · ${song.bpm} BPM · ${harmony}${song.drumsOnly && chords.length ? ' · band plays drums only' : ''}${unknown.length ? ` · skipped ${unknown.join(', ')}` : ''}`;
 }
 function renderBand() {
   const song = currentSong();
@@ -116,7 +116,8 @@ function renderBand() {
   if ($('band-song').dataset.options !== options) { $('band-song').replaceChildren(...play.songs.map(item => el('option', { value: item.id, text: item.name }))); $('band-song').dataset.options = options; }
   $('band-song').value = song.id;
   $('band-summary').textContent = describeSong(song);
-  $('band-lineup').textContent = `band: ${lineup(play.you).join(' · ')}`;
+  const parts = bandParts(play.you, song.drumsOnly);
+  $('band-lineup').textContent = parts.length ? `band: ${parts.join(' · ')}` : 'band: count-in only';
   for (const button of document.querySelectorAll('[data-you]')) button.setAttribute('aria-pressed', String(button.dataset.you === play.you));
   for (const button of document.querySelectorAll('[data-listen]')) button.setAttribute('aria-pressed', String(button.dataset.listen === play.listen));
   $('band-listen-note').textContent = play.listen === 'speakers'
@@ -150,7 +151,7 @@ function openSong(song) {
   $('song-heading').textContent = song ? 'Edit this song.' : 'Set up a song.';
   $('song-style').replaceChildren(...Object.entries(STYLES).map(([id, style]) => el('option', { value: id, text: style.name })));
   $('song-name').value = song ? draft.name : ''; $('song-style').value = draft.style; $('song-bpm').value = String(draft.bpm);
-  $('song-chords').value = draft.chords; $('song-length').value = String(draft.beatsPerChord);
+  $('song-chords').value = draft.chords; $('song-length').value = String(draft.beatsPerChord); $('song-drums-only').checked = draft.drumsOnly;
   $('song-delete').hidden = !song; $('song-delete').disabled = play.songs.length < 2; $('song-delete').textContent = 'Delete song';
   checkChords(); $('song-dialog').showModal();
 }
@@ -161,7 +162,7 @@ function checkChords() {
 }
 $('song-chords').addEventListener('input', checkChords);
 $('song-form').addEventListener('submit', () => {
-  const song = normalizeSong({ id: play.editing || crypto.randomUUID(), name: $('song-name').value, style: $('song-style').value, bpm: $('song-bpm').value, chords: $('song-chords').value, beatsPerChord: $('song-length').value });
+  const song = normalizeSong({ id: play.editing || crypto.randomUUID(), name: $('song-name').value, style: $('song-style').value, bpm: $('song-bpm').value, chords: $('song-chords').value, beatsPerChord: $('song-length').value, drumsOnly: $('song-drums-only').checked, edited: DEFAULT_SONGS.some(item => item.id === play.editing) });
   const index = play.songs.findIndex(item => item.id === song.id);
   if (index >= 0) play.songs[index] = song; else play.songs.push(song);
   play.songId = song.id; bandChanged();
@@ -170,6 +171,8 @@ $('song-delete').addEventListener('click', () => {
   if (play.songs.length < 2) return;
   if (!play.deleteArmed) { play.deleteArmed = true; $('song-delete').textContent = 'Click again to delete'; return; }
   play.songs = play.songs.filter(song => song.id !== play.editing);
+  // A deleted built-in song is remembered, so it does not come back on the next visit.
+  if (DEFAULT_SONGS.some(song => song.id === play.editing)) play.removed.push(play.editing);
   if (!play.songs.some(song => song.id === play.songId)) play.songId = play.songs[0].id;
   $('song-dialog').close(); bandChanged();
 });
