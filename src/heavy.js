@@ -81,7 +81,7 @@ export function split(notes){
   }
   const line=octaveLine(melody,clean);
   for(const n of melody)if(!line.includes(n))used.delete(sorted.find(m=>m.time===n.time && m.pitch===n.pitch));
-  return {melody:line,accompaniment:sorted.filter(n=>!used.has(n))};
+  return {melody:line,accompaniment:sorted.filter(n=>!used.has(n)),heard:clean};
 }
 
 // Where the pianist doubles the tune in octaves, the tune is the doubled notes. A lone, quieter
@@ -222,14 +222,42 @@ export function scale(notes){
 }
 
 export function analyze(notes,duration){
-  const {melody,accompaniment}=split(notes);
-  const beat=pulse(accompaniment,melody);
+  const parts0=split(notes);
+  const beat=pulse(parts0.accompaniment,parts0.melody);
+  const {melody,accompaniment}=mainTune(parts0.melody,parts0.accompaniment,parts0.heard,beat);
   const chordList=chords(accompaniment,melody,duration,beat);
   const parts=sections(accompaniment,chordList,duration);
   const roots=new Set(chordList.map(c=>c.root));
   const steps=scale([...melody,...accompaniment]);
   return {melody,accompaniment,beat,chords:chordList,sections:parts,steps,duration,
     tuning:roots.has(2) || accompaniment.some(n=>n.pitch===38 || n.pitch===26)?'Drop D':'E standard'};
+}
+
+// The tune a single guitar should play. Two things a piano does sound like stray double notes on
+// guitar: striking the same note again before the tune moves on (a guitarist lets it ring), and
+// a quiet note struck as part of the right hand's chord rather than the tune. Both are left to
+// the accompaniment; the main notes, which land on the tune's big beats, always stay.
+function mainTune(melody,accompaniment,heard,beat){
+  const tune=attacks(melody);
+  const steps=tune.slice(1).map((t,i)=>t-tune[i]).filter(g=>g>=beat*2.5 && g<=beat*6);
+  if(steps.length<6)return {melody,accompaniment};
+  const big=median(steps);
+  const strong=attacks(leftHand(accompaniment));
+  const anchors=new Set(pulseTrack(tune,big,{smooth:false,strong,bend:.15}).map(a=>a.time));
+  const main=n=>anchors.has(n.time);
+  const dropped=[];
+  const kept=[];
+  melody.forEach((n,i)=>{
+    if(main(n)){kept.push(n);return}
+    const before=melody.slice(0,i).reverse().find(main),after=melody.slice(i+1).find(main);
+    const ref=Math.max(before?.level??0,after?.level??0),last=kept.at(-1);
+    const repeat=last && last.pitch===n.pitch && n.time-last.time<big*1.1;
+    const chordTone=n.level<ref*.7 && heard.some(m=>m.pitch>=55 && m.pitch!==n.pitch && Math.abs(m.time-n.time)<.06);
+    if(repeat){last.duration=Math.max(last.duration,n.time+n.duration-last.time)}
+    if(repeat || chordTone){dropped.push(n);return}
+    kept.push(n);
+  });
+  return {melody:kept,accompaniment:[...accompaniment,...dropped].sort((a,b)=>a.time-b.time||a.pitch-b.pitch)};
 }
 
 // What a producer would want to know about each section, small enough for one AI request.
@@ -308,7 +336,7 @@ export function perform(analysis,plan,{feel=FEEL,tuning=analysis.tuning}={}){
   const {beat}=analysis;
   const rhythm=[],bass=[],leadLine=[],drums=[];
   // One steady pulse for the whole piece, shared by the rhythm guitar, bass and drums.
-  const track=pulseTrack(attacks(leftHand(analysis.accompaniment)),beat);
+  const track=beatGrid(analysis);
   // Chord changes move onto the nearest beat, so a change heard a few milliseconds after the
   // beat is still played on it rather than one stroke late.
   const chordList=onBeats(analysis.chords,track.map(p=>p.time),beat);
@@ -364,12 +392,15 @@ export function perform(analysis,plan,{feel=FEEL,tuning=analysis.tuning}={}){
   return {rhythm,bass,drums,lead:articulate(leadLine,feel),tuning,beat};
 }
 
-// The band's pulse. Basic Pitch places onsets a few tens of milliseconds either side of the
-// real attack and finds the odd inner note, so the left hand's onsets are tracked beat by beat
-// (each beat snaps to an onset near where it should fall, so rubato pulls it along), and then
-// smoothed with a short running line fit. The result follows the pianist's tempo without
-// their jitter. Every beat is numbered, and the bar starts where chords most often change.
-export function pulseTrack(onsets,beat){
+// The band's pulse. The left hand's onsets are followed beat by beat: each beat snaps to the
+// onset nearest where it should fall, so rubato pulls it along, and a stray inner note or a
+// missed one cannot jerk it to double or half time. A beat with no onset is spaced evenly
+// between its neighbours. Each beat is then nudged a little toward the midpoint of its
+// neighbours, which trims onset jitter without lagging behind the pianist. Every beat is
+// numbered so the drums can count bars.
+export function pulseTrack(onsets,beat,{smooth=true,strong=[],bend=.08}={}){
+  // An onset struck together with a strong one (the bass under a melody note) wins a near tie.
+  const cost=(x,ideal,local)=>Math.abs(x-ideal)-(strong.some(s=>Math.abs(s-x)<.04)?local*.08:0);
   const runs=[];
   let i=0;
   while(i<onsets.length){
@@ -377,7 +408,7 @@ export function pulseTrack(onsets,beat){
     const run=[{time:t,real:true}];
     for(;;){
       const ideal=t+local;
-      const hit=onsets.filter(x=>Math.abs(x-ideal)<local*.3).sort((a,b)=>Math.abs(a-ideal)-Math.abs(b-ideal))[0];
+      const hit=onsets.filter(x=>Math.abs(x-ideal)<local*.3).sort((a,b)=>cost(a,ideal,local)-cost(b,ideal,local))[0];
       if(hit===undefined){
         // The left hand rests: carry the beat through, and end the run only after four
         // silent beats.
@@ -386,8 +417,10 @@ export function pulseTrack(onsets,beat){
         t=ideal;run.push({time:t,real:false});continue;
       }
       missed=0;
-      // The tempo bends by at most 8% a beat, so a run of fast notes cannot flip it to double time.
-      local=clamp(clamp(.75*local+.25*(hit-t),local*.92,local*1.08),beat*.5,beat*2.2);
+      // The tempo bends by at most a set share a beat (8% for a left hand, which can be busy
+      // with stray notes), so a run of fast notes cannot flip it to double time.
+      const pull=bend>.1?.5:.25;
+      local=clamp(clamp((1-pull)*local+pull*(hit-t),local*(1-bend),local*(1+bend)),beat*.5,beat*2.2);
       t=hit;run.push({time:t,real:true});
     }
     while(run.length && !run.at(-1).real)run.pop();
@@ -397,28 +430,71 @@ export function pulseTrack(onsets,beat){
     if(run.length<4 && i<onsets.length && onsets[i]===onsets[i-1])i++;
   }
   const out=[];
-  for(const run of runs){
-    // A weighted quadratic through the neighbouring beats, so a steady ritardando is followed
-    // without lag; near the ends of a run, where one side is missing, a straight line.
-    const smooth=run.map((_,k)=>{
-      const from=Math.max(0,k-8),to=Math.min(run.length-1,k+8),curve=to-from>=8;
-      const m=Array.from({length:3},()=>[0,0,0,0]);
-      for(let j=from;j<=to;j++){
-        const w=(run[j].real?1:.2)*(1-Math.abs(j-k)/10),x=j-k,y=run[j].time,basis=curve?[1,x,x*x]:[1,x,0];
-        for(let r=0;r<3;r++){for(let c=0;c<3;c++)m[r][c]+=w*basis[r]*basis[c];m[r][3]+=w*basis[r]*y}
-      }
-      if(!curve){m[2][2]=1;m[2][3]=0}
-      // Solve the 3×3 normal equations; the constant term is the smoothed beat.
-      for(let c=0;c<3;c++){
-        const pivot=m[c][c]||1e-12;
-        for(let r=0;r<3;r++)if(r!==c){const f=m[r][c]/pivot;for(let q=c;q<4;q++)m[r][q]-=f*m[c][q]}
-      }
-      return m[0][3]/(m[0][0]||1e-12);
+  runs.forEach((run,r)=>{
+    const times=run.map(b=>b.time);
+    // Beats carried through a rest are spread evenly between the real beats either side.
+    run.forEach((b,k)=>{
+      if(b.real)return;
+      let lo=k,hi=k;
+      while(!run[lo].real)lo--;
+      while(!run[hi].real)hi++;
+      times[k]=run[lo].time+(run[hi].time-run[lo].time)*(k-lo)/(hi-lo);
     });
-    smooth.forEach((time,k)=>out.push({time,count:k,run:runs.indexOf(run)}));
-  }
+    times.forEach((time,k)=>{
+      const n=times.length;
+      let moved=time;
+      if(smooth && n>=3){
+        if(k===0)moved=.5*time+.5*(2*times[1]-times[2]);
+        else if(k===n-1)moved=.5*time+.5*(2*times[n-2]-times[n-3]);
+        else moved=.5*time+.25*(times[k-1]+times[k+1]);
+      }
+      out.push({time:moved,count:k,run:r});
+    });
+  });
   return out;
 }
+// The beat the band plays to. A left hand alone is a fragile guide: its pattern changes from bar
+// to bar, and a tracker following it can slip from four notes a beat to three. The tune is
+// steadier: its main notes land on the big beats. So when the melody moves in steady
+// steps of a few pulses, those steps are tracked first, straight on the pianist's notes, and
+// each is split into the same number of even pulses, nudged toward the left hand's notes.
+// The chugs then speed up and slow down with the tune and can never lose count. Where there
+// is no such melody, the left hand is followed on its own.
+export function beatGrid(analysis){
+  const {beat,melody}=analysis;
+  const low=attacks(leftHand(analysis.accompaniment));
+  const fallback=()=>pulseTrack(attacks([...leftHand(analysis.accompaniment),...melody]),beat);
+  const tune=attacks(melody);
+  const steps=tune.slice(1).map((t,i)=>t-tune[i]).filter(g=>g>=beat*2.5 && g<=beat*6);
+  if(steps.length<6)return fallback();
+  const big=median(steps),per=Math.round(big/beat);
+  if(per<2 || per>6)return fallback();
+  // The tune's big beats are few and clear, so they may bend with the pianist's rubato quickly.
+  const anchors=pulseTrack(tune,big,{smooth:false,strong:low,bend:.15});
+  const out=[];
+  const runs=[...new Set(anchors.map(a=>a.run))];
+  for(const r of runs){
+    const run=anchors.filter(a=>a.run===r);
+    run.forEach((a,k)=>{
+      const next=run[k+1];
+      if(!next){out.push({time:a.time,count:k*per,run:r});return}
+      const step=(next.time-a.time)/per;
+      for(let j=0;j<per;j++){
+        let t=a.time+j*step;
+        if(j){
+          const hit=low.filter(x=>Math.abs(x-t)<step*.25).sort((x,y)=>Math.abs(x-t)-Math.abs(y-t))[0];
+          if(hit!==undefined)t=(t+hit)/2;
+        }
+        out.push({time:t,count:k*per+j,run:r});
+      }
+    });
+  }
+  // The left hand's own pulse covers what the tune leaves out, such as a passage with no melody.
+  const covered=t=>runs.some(r=>{const run=anchors.filter(a=>a.run===r);return t>=run[0].time-beat*.5 && t<=run.at(-1).time+beat*.5});
+  const rest=fallback().filter(p=>!covered(p.time)).map(p=>({...p,run:p.run+runs.length}));
+  return [...out,...rest].sort((a,b)=>a.time-b.time);
+}
+
 // Patterns over eight pulses, counted from the last chord change. Half time puts the snare
 // four pulses in: a backbeat if the pulse is a sixteenth, half time if it is an eighth, so it
 // is the safe default when the tempo is ambiguous.

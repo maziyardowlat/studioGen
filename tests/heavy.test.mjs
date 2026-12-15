@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {split,analyze,autoPlan,normalizePlan,perform,articulate,pulseTrack,onBeats,tabNotes,rhythmTab,TUNINGS,RHYTHMS,LEADS,DRUMS} from '../src/heavy.js';
+import {split,analyze,autoPlan,normalizePlan,perform,articulate,pulseTrack,beatGrid,onBeats,tabNotes,rhythmTab,TUNINGS,RHYTHMS,LEADS,DRUMS} from '../src/heavy.js';
 import {renderRig,leadTrack,rhythmTrack,amp,gate,RATE} from '../src/amp.js';
 import {arrange} from '../src/transcription.js';
 
@@ -179,6 +179,36 @@ test('by default the lead picks every melody note as written, with no glides',()
   // Long notes get a little vibrato, never wider than a quarter of a semitone.
   const held=articulate([note(0,74,1.2,.7)]);
   assert.ok(held[0].vibrato>0 && held[0].vibrato<=.25);
+});
+// A tune stepping about once a second with rubato, four left-hand notes under each step, except
+// some steps where the left hand plays three: the pattern that once slipped the beat.
+function rubato(){
+  const notes=[],steps=[];
+  let t=1;
+  for(let k=0;k<24;k++){
+    const step=.97*(1+.12*Math.sin(k*.7));
+    steps.push(t);
+    notes.push(note(t,[62,65,67,69][k%4],step*.9,.65));
+    const inner=k%5===3?[0,.33,.66]:[0,.25,.5,.75];
+    for(const f of inner)notes.push(note(t+f*step,[38,45,50,45][Math.round(f*4)%4],.2,.45));
+    t+=step;
+  }
+  return {notes,steps,end:t};
+}
+test('the band plays four even pulses under each step of the tune, through rubato',()=>{
+  const {notes,steps,end}=rubato();
+  const a=analyze(notes,end+1);
+  const beats=beatGrid(a).map(b=>b.time);
+  for(const s of steps)assert.ok(beats.some(b=>Math.abs(b-s)<.01),'no beat on the tune at '+s.toFixed(2));
+  steps.slice(1).forEach((s,i)=>assert.equal(beats.filter(b=>b>=steps[i]-.01 && b<s-.01).length,4,'step at '+steps[i].toFixed(2)));
+});
+test('the tune drops re-struck notes and quiet chord tones, never the main notes',()=>{
+  const {notes,steps,end}=rubato();
+  // A softer re-strike of the main note, and a quiet G4 struck with an F4 as a right-hand chord.
+  notes.push(note(steps[5]+.5,[62,65,67,69][5%4],.3,.55));
+  notes.push(note(steps[9]+.4,67,.3,.3),note(steps[9]+.41,65,.3,.3));
+  const a=analyze(notes,end+1);
+  assert.deepEqual(a.melody.map(n=>n.pitch),steps.map((_,k)=>[62,65,67,69][k%4]));
 });
 test('a chord change heard just after a beat is played on that beat',()=>{
   const beats=[0,.5,1,1.5,2,2.5,3];
