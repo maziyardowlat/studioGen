@@ -2,7 +2,7 @@ import { emptyFeatures, extractFeatures } from './engine.js';
 import { AudioResponse } from './audio-response.js';
 
 export class Microphone {
-  constructor() { this.stream = null; this.context = null; this.analyser = null; this.request = 0; this.toneProfile = null; this.response = new AudioResponse(); this.lastRead = null; }
+  constructor() { this.cancelEcho = false; this.stream = null; this.context = null; this.analyser = null; this.request = 0; this.toneProfile = null; this.response = new AudioResponse(); this.lastRead = null; }
   async start() {
     const request = ++this.request;
     if (!window.isSecureContext) throw new Error('INSECURE');
@@ -10,7 +10,9 @@ export class Microphone {
     let stream;
     try {
       // Preserve the guitar signal: speech processing would flatten dynamics and suppress sustained notes.
-      stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false }, video: false });
+      // Echo cancellation is the one exception, and only on request: it lets the browser take the
+      // play-along band back out of the microphone when the band comes from the speakers.
+      stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: this.cancelEcho, noiseSuppression: false, autoGainControl: false }, video: false });
       if (request !== this.request) { stream.getTracks().forEach(track => track.stop()); return false; }
       const AudioContext = window.AudioContext || window.webkitAudioContext;
       if (!AudioContext) throw new Error('UNAVAILABLE');

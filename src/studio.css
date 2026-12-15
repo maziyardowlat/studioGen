@@ -165,6 +165,27 @@ dialog b{color:#e4e9db;font-weight:500}
 .field{display:grid;gap:7px;font-size:12px;color:#c9d0bc;margin-top:14px}
 .field input{font:inherit;font-size:14px;color:#f0f0e8;background:#141815;border:1px solid #49543b;border-radius:5px;padding:10px 12px}
 
+/* Play along */
+.visually-hidden{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.band-song{display:flex;align-items:center;gap:10px;margin-top:12px}
+.band-song select,.field select{flex:1;min-width:0;font:inherit;font-size:13px;color:#f0f0e8;background:#141815;border:1px solid #3d4338;border-radius:6px;padding:8px 10px}
+.field select{font-size:14px;padding:10px 12px;border-color:#49543b;border-radius:5px}
+.band-summary,.band-note{font-size:11px;color:var(--muted);margin:8px 0 0;line-height:1.5}
+.band-note:empty{display:none}
+.segmented{display:flex;border:1px solid #3d4338;border-radius:6px;overflow:hidden}
+.segmented button{flex:1;background:none;border:0;border-left:1px solid #3d4338;padding:8px 4px;font-size:12px;color:#b4baa9}
+.segmented button:first-child{border-left:0}
+.segmented button[aria-pressed=true]{background:#2a3125;color:var(--accent)}
+.segmented button:hover:not(:disabled){color:var(--accent)}
+.band-start{margin-top:14px}
+.band-start.active{border-color:var(--accent);color:var(--accent)}
+.band-pill{font-variant-numeric:tabular-nums;margin-right:auto}
+.field-row{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.song-check{margin:6px 0 0;min-height:1.7em}
+.song-check.bad{color:#e8a27c}
+.dialog-secondary{width:100%;border:1px solid #49543b;border-radius:5px;background:none;color:#c9d0bc;padding:11px;font-size:12px;margin-top:8px}
+.dialog-secondary:hover{border-color:#e8a27c;color:#e8a27c}
+
 @media(max-width:940px){
   .site-header{padding:0 18px;height:64px}.brand-descriptor,.privacy{display:none}
   main{padding:18px}

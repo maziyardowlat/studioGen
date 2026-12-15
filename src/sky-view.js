@@ -72,7 +72,7 @@ export class SkyView {
     this.crown = sprite([0, 'rgba(126,134,168,1)'], [.45, 'rgba(112,120,154,.5)'], [1, 'rgba(100,108,140,0)']);
     this.warm = sprite([0, 'rgba(255,214,150,1)'], [.3, 'rgba(255,190,130,.4)'], [1, 'rgba(255,170,120,0)']);
     this.spark = sprite([0, 'rgba(255,250,235,1)'], [.2, 'rgba(255,244,220,.35)'], [1, 'rgba(255,240,210,0)']);
-    this.keepsake = null; this.shown = 0; this.before = null; this.beforeShown = 0; this.seconds = 4;
+    this.keepsake = null; this.shown = 0; this.before = null; this.beforeShown = 0; this.seconds = 4; this.band = null;
   }
   get arrived() { return this.keepsake ? this.shown * this.shown * (3 - 2 * this.shown) : 0; }
   // A new picture fades in over whatever is there: the built-in sky, or the picture before it.
@@ -182,6 +182,8 @@ export class SkyView {
         const p = glint.age / glint.life, r = glint.r * (1.2 + p * 2.2);
         c.globalAlpha = (1 - p) * (1 - p) * .5; c.drawImage(this.spark, glint.x - r, glint.y - r, r * 2, r * 2);
       }
+      // The play-along band's lights, drawn over the weather.
+      this.band?.draw(c, null);
     }
     c.restore();
   }

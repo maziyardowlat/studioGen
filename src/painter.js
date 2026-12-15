@@ -38,7 +38,7 @@ export class Painter {
     this.paper = this.makePaper();
     this.grid = new Float32Array(COLUMNS * ROWS); this.progress = 0; this.probeTime = 0; this.marked = false;
     this.image = null; this.ghost = null; this.pending = undefined; this.fade = 1; this.scene = null;
-    this.palette = PALETTES.meadow; this.finishing = 0; this.complete = false; this.engine = null;
+    this.palette = PALETTES.meadow; this.finishing = 0; this.complete = false; this.engine = null; this.band = null;
     this.frames = 0; this.fps = 0; this.fpsTime = 0;
     // The recorder was written for the earlier renderer; these keep its interface satisfied.
     this.currentState = {}; this.portraitArtwork = null;
@@ -205,6 +205,8 @@ export class Painter {
         c.beginPath(); c.arc(spark.x, spark.y, 2.2, 0, Math.PI * 2); c.fill();
       }
     }
+    // The play-along band's lights sit over the painting and never touch the ink.
+    if (effects && this.band) this.band.draw(c, (tint, light) => paletteColor(this.palette, tint, light));
     c.restore();
   }
   // The finished picture at full paper resolution, without the live brush glow.

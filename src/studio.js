@@ -9,6 +9,9 @@ import { DemoPerformance, DEMO_SECONDS } from './demo-performance.js';
 import { MuralStore, FREE_MODE, SKY_MODE } from './mural-store.js';
 import { SkyScene, SessionProfile } from './sky.js';
 import { SkyView } from './sky-view.js';
+import { BandPlayer } from './band-audio.js';
+import { BandScene } from './band-view.js';
+import { STYLES, DEFAULT_SONGS, PARTS, normalizeSong, parseProgression, lineup } from './band.js';
 
 const $ = id => document.getElementById(id);
 function el(tag, props = {}, ...children) {
@@ -25,6 +28,8 @@ function el(tag, props = {}, ...children) {
 const mic = new Microphone(), tracker = new ToneTracker(), brush = new BrushEngine(), store = new MuralStore();
 const painter = new Painter($('paint-canvas'));
 const sky = new SkyScene(), skyView = new SkyView(sky), profile = new SessionProfile();
+const band = new BandPlayer(), bandScene = new BandScene();
+painter.band = bandScene; skyView.band = bandScene;
 const urls = new Map();
 let source = 'idle', sensitivity = 1, brushSize = 1, ready = false, starting = false, demo = null, recording = null;
 let ambient = null;
@@ -72,6 +77,115 @@ async function toggleDemo() {
   if (source === 'demo') { source = 'idle'; demo = null; }
   else { await mic.stop(); source = 'demo'; demo = new DemoPerformance(); brush.reset(); profile.reset(); clearError(); }
   updateControls();
+}
+
+// ── Play along ────────────────────────────────────────────────────────────────
+// A song is a tempo, a style and its chords; the band plays every part except yours.
+// Songs and these choices are kept in this browser.
+const SONGS_KEY = 'formant.songs', BAND_KEY = 'formant.band';
+const play = { songs: [], songId: '', you: 'guitar', listen: 'headphones', starting: false, editing: null, deleteArmed: false };
+const currentSong = () => play.songs.find(song => song.id === play.songId) || play.songs[0];
+function loadBand() {
+  let songs = null, settings = {};
+  try { songs = JSON.parse(localStorage.getItem(SONGS_KEY)); settings = JSON.parse(localStorage.getItem(BAND_KEY)) || {}; } catch { /* Start from the examples. */ }
+  play.songs = (Array.isArray(songs) ? songs : []).map(normalizeSong).filter(song => song.id);
+  if (!play.songs.length) play.songs = DEFAULT_SONGS.map(normalizeSong);
+  play.songId = play.songs.some(song => song.id === settings.song) ? settings.song : play.songs[0].id;
+  if (PARTS.includes(settings.you)) play.you = settings.you;
+  if (settings.listen === 'speakers') play.listen = 'speakers';
+  if (Number.isFinite(settings.volume)) band.volume = Math.min(1, Math.max(0, settings.volume));
+  mic.cancelEcho = play.listen === 'speakers';
+  $('band-volume').value = String(band.volume);
+}
+function saveBand() {
+  try {
+    localStorage.setItem(SONGS_KEY, JSON.stringify(play.songs));
+    localStorage.setItem(BAND_KEY, JSON.stringify({ song: play.songId, you: play.you, listen: play.listen, volume: band.volume }));
+  } catch { /* The choices last for this visit only. */ }
+}
+function describeSong(song) {
+  const { chords, unknown } = parseProgression(song.chords);
+  const length = { 2: 'half a bar', 4: 'a bar', 8: 'two bars' }[song.beatsPerChord];
+  const harmony = chords.length ? `${chords.map(chord => chord.name).join(' ')} · ${length} each` : 'no chords, so drums only';
+  return `${STYLES[song.style].name} · ${song.bpm} BPM · ${harmony}${unknown.length ? ` · skipped ${unknown.join(', ')}` : ''}`;
+}
+function renderBand() {
+  const song = currentSong();
+  // The list is rebuilt only when it changes, so an open menu is not closed under the pointer.
+  const options = JSON.stringify(play.songs.map(item => [item.id, item.name]));
+  if ($('band-song').dataset.options !== options) { $('band-song').replaceChildren(...play.songs.map(item => el('option', { value: item.id, text: item.name }))); $('band-song').dataset.options = options; }
+  $('band-song').value = song.id;
+  $('band-summary').textContent = describeSong(song);
+  $('band-lineup').textContent = `band: ${lineup(play.you).join(' · ')}`;
+  for (const button of document.querySelectorAll('[data-you]')) button.setAttribute('aria-pressed', String(button.dataset.you === play.you));
+  for (const button of document.querySelectorAll('[data-listen]')) button.setAttribute('aria-pressed', String(button.dataset.listen === play.listen));
+  $('band-listen-note').textContent = play.listen === 'speakers'
+    ? 'Chrome is asked to take the band back out of the microphone. That also smooths your own sound a little, and it has not been tried with an amp yet: if the band’s hits paint strokes, use headphones.'
+    : 'The microphone only hears your instrument while the band plays in your ears.';
+  $('band-button').textContent = play.starting ? 'Starting…' : band.playing ? 'Stop the band' : 'Start the band';
+  $('band-button').classList.toggle('active', band.playing); $('band-button').disabled = play.starting || !ready;
+  $('band-volume-value').textContent = `${Math.round(band.volume * 100)}%`;
+}
+async function startBand() {
+  if (play.starting || !ready) return;
+  play.starting = true; renderBand();
+  try { await band.start(currentSong(), play.you); bandScene.reset(); clearError(); }
+  catch { showError('The band could not start. Check that this browser can play sound, then try again.'); }
+  play.starting = false; renderBand(); updateControls();
+}
+function stopBand() { band.stop(); bandScene.reset(); renderBand(); updateControls(); }
+function toggleBand() { if (band.playing) stopBand(); else startBand(); }
+// A change of song or part while the band plays starts it again from the count-in.
+function bandChanged() { saveBand(); if (band.playing) startBand(); else renderBand(); }
+async function setListen(value) {
+  if (value === play.listen) return;
+  if (source === 'mic' && recording?.active) { showError('Stop your recording before changing how you hear the band.'); return; }
+  play.listen = value; mic.cancelEcho = value === 'speakers'; saveBand(); renderBand();
+  // Echo cancellation is chosen when the microphone opens, so an open one is reopened.
+  if (source === 'mic') { source = 'idle'; await mic.stop(); await startMic(); }
+}
+function openSong(song) {
+  play.editing = song?.id || null; play.deleteArmed = false;
+  const draft = song || normalizeSong({ name: '', style: currentSong().style, bpm: currentSong().bpm, chords: '', beatsPerChord: 4 });
+  $('song-heading').textContent = song ? 'Edit this song.' : 'Set up a song.';
+  $('song-style').replaceChildren(...Object.entries(STYLES).map(([id, style]) => el('option', { value: id, text: style.name })));
+  $('song-name').value = song ? draft.name : ''; $('song-style').value = draft.style; $('song-bpm').value = String(draft.bpm);
+  $('song-chords').value = draft.chords; $('song-length').value = String(draft.beatsPerChord);
+  $('song-delete').hidden = !song; $('song-delete').disabled = play.songs.length < 2; $('song-delete').textContent = 'Delete song';
+  checkChords(); $('song-dialog').showModal();
+}
+function checkChords() {
+  const { chords, unknown } = parseProgression($('song-chords').value), check = $('song-check');
+  check.classList.toggle('bad', unknown.length > 0);
+  check.textContent = unknown.length ? `Not recognised, so skipped: ${unknown.join(', ')}` : chords.length ? `${chords.length} chord${chords.length > 1 ? 's' : ''}: ${chords.map(chord => chord.name).join(' · ')}` : 'No chords yet: the band plays drums only.';
+}
+$('song-chords').addEventListener('input', checkChords);
+$('song-form').addEventListener('submit', () => {
+  const song = normalizeSong({ id: play.editing || crypto.randomUUID(), name: $('song-name').value, style: $('song-style').value, bpm: $('song-bpm').value, chords: $('song-chords').value, beatsPerChord: $('song-length').value });
+  const index = play.songs.findIndex(item => item.id === song.id);
+  if (index >= 0) play.songs[index] = song; else play.songs.push(song);
+  play.songId = song.id; bandChanged();
+});
+$('song-delete').addEventListener('click', () => {
+  if (play.songs.length < 2) return;
+  if (!play.deleteArmed) { play.deleteArmed = true; $('song-delete').textContent = 'Click again to delete'; return; }
+  play.songs = play.songs.filter(song => song.id !== play.editing);
+  if (!play.songs.some(song => song.id === play.songId)) play.songId = play.songs[0].id;
+  $('song-dialog').close(); bandChanged();
+});
+$('band-song').addEventListener('change', event => { play.songId = event.target.value; bandChanged(); });
+$('band-edit').addEventListener('click', () => openSong(currentSong()));
+$('band-new').addEventListener('click', () => openSong(null));
+for (const button of document.querySelectorAll('[data-you]')) button.addEventListener('click', () => { if (play.you !== button.dataset.you) { play.you = button.dataset.you; bandChanged(); } });
+for (const button of document.querySelectorAll('[data-listen]')) button.addEventListener('click', () => setListen(button.dataset.listen));
+$('band-volume').addEventListener('input', event => { band.setVolume(Number(event.target.value)); renderBand(); });
+$('band-volume').addEventListener('change', saveBand);
+$('band-button').addEventListener('click', toggleBand);
+function bandText() {
+  const at = band.position();
+  if (!at) return '';
+  if (at.countIn) return `COUNT-IN · ${at.beat + 1} · FIRST ${at.next?.name || 'BEAT'}`;
+  return `BAR ${at.bar + 1} · BEAT ${at.beat + 1}${at.chord ? ` · ${at.chord.name}${at.next && at.next.name !== at.chord.name ? ` → ${at.next.name}` : ''}` : ''}`;
 }
 
 // ── Modes and murals ──────────────────────────────────────────────────────────
@@ -305,6 +419,7 @@ function updateControls() {
   $('stage-hint').textContent = scenic() ? 'Play a note. Change the weather.' : 'Play a note. Leave a mark.';
   $('clear-button').title = scenic() ? 'Clear the sky and start again' : 'Start this canvas again';
   $('fullscreen-button').textContent = expanded() ? 'Exit fullscreen' : 'Fullscreen';
+  renderBand();
 }
 function clearCanvas() {
   if (!scenic()) { painter.clear(); brush.reset(); return; }
@@ -342,6 +457,7 @@ document.addEventListener('keydown', event => {
   if (key === 'f') { event.preventDefault(); toggleFullscreen(); }
   if (key === 'h') toggleOverlays();
   if (key === 'n') nextMural();
+  if (key === 'b') toggleBand();
   if (event.key === 'Escape' && stage.classList.contains('theater')) { stage.classList.remove('theater'); painter.resize(); updateControls(); }
 });
 const carriesFiles = event => [...(event.dataTransfer?.types || [])].includes('Files');
@@ -381,6 +497,7 @@ async function loadFolderMurals() {
     target.images = [...files.map(file => ({ id: `folder:${folder}/${file}`, name: file, url: `/murals/${encodeURIComponent(folder)}/${encodeURIComponent(file)}`, folder: true })), ...target.images];
   }
 }
+loadBand();
 const persistent = await store.open();
 modes = await store.all();
 await loadFolderMurals();
@@ -390,7 +507,7 @@ mode = modes.find(item => item.id === remembered) || modes[0];
 painter.palette = PALETTES[mode.palette] || PALETTES.meadow;
 painter.scene = scenic() ? skyView : null;
 await showMural(0, true);
-recording = new Recorder(painter, mic, () => source);
+recording = new Recorder(painter, mic, () => source, band);
 ready = true; updateControls();
 const readyText = persistent ? 'Paper ready' : 'Paper ready · murals will not be kept after a reload in this browser';
 $('footer-status').textContent = readyText;
@@ -452,6 +569,10 @@ function frame(now) {
     // A single keepsake waits for the end: the session stopping, or a few seconds of silence.
     if (keepsake.waiting && (source === 'idle' || profile.quiet > 4)) { skyView.showKeepsake(keepsake.waiting); keepsake.waiting = null; keepsake.shown = true; }
   }
+  // The band's hits light up as they are heard.
+  bandScene.mode = scene ? 'sky' : 'paint';
+  for (const event of band.due()) bandScene.trigger(event);
+  bandScene.update(dt);
   const marks = scene ? [] : brush.update(tone, dt, env);
   if (!painter.complete && !painter.finishing) painter.apply(marks);
   painter.render(brush, dt, recording?.active ? recording.canvas : null);
@@ -485,7 +606,9 @@ function frame(now) {
     }
     const note = keepsakeText();
     $('keepsake').hidden = !note; $('keepsake-text').textContent = note;
-    $('stage-center').classList.toggle('hidden', live || (scene ? sky.touched || keepsake.shown : !painter.blank));
+    const bandAt = bandText();
+    $('band-pill').hidden = !bandAt; $('band-pill').textContent = bandAt;
+    $('stage-center').classList.toggle('hidden', live || band.playing || (scene ? sky.touched || keepsake.shown : !painter.blank));
     if (demo) $('demo-progress').firstElementChild.style.width = `${demo.time / DEMO_SECONDS * 100}%`;
     recording?.updateTimer(); toneSetup.update();
     $('footer-status').textContent = live && painter.fps ? `${readyText} · ${painter.fps} fps` : readyText;
@@ -493,4 +616,4 @@ function frame(now) {
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
-window.addEventListener('pagehide', () => { recording?.dispose(); mic.stop(); });
+window.addEventListener('pagehide', () => { recording?.dispose(); mic.stop(); band.close(); });

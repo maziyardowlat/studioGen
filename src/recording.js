@@ -6,8 +6,8 @@ export function supportedFormat(Recorder=globalThis.MediaRecorder) {
 }
 
 export class Recorder {
-  constructor(renderer,microphone,getSource) {
-    this.renderer=renderer;this.microphone=microphone;this.getSource=getSource;
+  constructor(renderer,microphone,getSource,band=null) {
+    this.renderer=renderer;this.microphone=microphone;this.getSource=getSource;this.band=band;
     this.active=false;this.stopping=false;this.ratio='landscape';this.mime=supportedFormat();this.url=null;
     $('recording-open').addEventListener('click',()=>{this.updateFormat();$('recording-dialog').showModal();});
     for(const button of document.querySelectorAll('[data-ratio]'))button.addEventListener('click',()=>{
@@ -21,12 +21,12 @@ export class Recorder {
   updateFormat(){
     const codec=this.mime?.includes('vp9')?'VP9':this.mime?.includes('vp8')?'VP8':'browser codec';
     const reframed=this.ratio==='portrait'&&this.renderer.portraitArtwork?.[this.renderer.currentState?.world]?.reframed;
-    $('record-format').textContent=this.mime?`WebM · ${codec} · 30 fps target · ${this.getSource()==='mic'?'microphone audio included':'demo recordings are visual only'}${reframed?' · landscape AI reframed for portrait':''}`:'Recording is unavailable here. Open Formant in Chrome with MediaRecorder support.';
+    $('record-format').textContent=this.mime?`WebM · ${codec} · 30 fps target · ${this.band?.playing?(this.getSource()==='mic'?'band and microphone audio included':'band audio included'):this.getSource()==='mic'?'microphone audio included':'demo recordings are visual only'}${reframed?' · landscape AI reframed for portrait':''}`:'Recording is unavailable here. Open Formant in Chrome with MediaRecorder support.';
     $('record-button').disabled=!this.mime||this.stopping;
   }
   start(){
     if(!this.mime||this.stopping)return;
-    if(this.getSource()==='idle'){$('record-feedback').textContent='Start your microphone or the demo first, then begin recording.';return;}
+    if(this.getSource()==='idle'&&!this.band?.playing){$('record-feedback').textContent='Start your microphone, the demo or the band first, then begin recording.';return;}
     if(!this.renderer.canvas.captureStream){$('record-feedback').textContent='Canvas recording is unavailable in this browser. Try Chrome.';return;}
     try{
       if(this.url){URL.revokeObjectURL(this.url);this.url=null;}
@@ -37,7 +37,9 @@ export class Recorder {
       const art=this.ratio==='portrait'?this.renderer.portraitArtwork:this.renderer.artwork;
       this.renderer.draw(this.canvas.getContext('2d',{alpha:false}),this.canvas.width,this.canvas.height,this.renderer.currentState,art);
       this.videoStream=this.canvas.captureStream(30);
-      const audio=this.getSource()==='mic'?(this.microphone.stream?.getAudioTracks()||[]).map(track=>track.clone()):[];
+      // With the band playing, its sound and the microphone are mixed into one track: a recording keeps only one.
+      const mic=this.getSource()==='mic'?this.microphone.stream:null;
+      const audio=this.band?.playing?this.band.recordTracks(mic):(mic?.getAudioTracks()||[]).map(track=>track.clone());
       this.stream=new MediaStream([...this.videoStream.getVideoTracks(),...audio]);
       this.recorder=new MediaRecorder(this.stream,{mimeType:this.mime,videoBitsPerSecond:5_000_000,audioBitsPerSecond:128_000});
       this.chunks=[];this.bytes=0;this.failure=false;
@@ -75,6 +77,6 @@ export class Recorder {
     for(const button of document.querySelectorAll('[data-ratio]'))button.disabled=false;
     this.updateFormat();
   }
-  releaseTracks(){this.stream?.getTracks().forEach(track=>track.stop());this.videoStream?.getTracks().forEach(track=>track.stop());}
+  releaseTracks(){this.band?.releaseRecording();this.stream?.getTracks().forEach(track=>track.stop());this.videoStream?.getTracks().forEach(track=>track.stop());}
   dispose(){this.stop();this.releaseTracks();if(this.url)URL.revokeObjectURL(this.url);}
 }

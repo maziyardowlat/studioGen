@@ -57,6 +57,16 @@ Things to know before relying on it:
 - A failure is never retried automatically, and it turns the plan off.
 - Both plans have been tested against a stand-in image provider only. No real image has been generated through this path yet, so how the pictures look, and how well they match the built-in sky, is unchecked.
 
+## Play along
+
+Under **Play along** in the side panel, pick a song and the part you play (guitar, piano or drums), then **Start the band** (or press **B**). The band plays the other two parts, counts you in with four clicks, and loops the song with a fill and a crash every eight bars until you stop it. The pill on the stage shows the bar, the beat, the current chord and the next one.
+
+- **A song is a tempo, a style and chords.** Click **New** or **Edit** to set the name, style (pop-punk, rock, ballad, funk or shuffle), tempo, chords such as `G D Em C` or `F#m7 Bb D/F#`, and how long each chord lasts (half a bar, one bar or two). Songs are kept in this browser. A few examples are built in; nothing from a real recording is used.
+- **Everything is synthesised in the browser.** Drums come from noise and sine sweeps, the piano from a few soft oscillators, and the guitar from plucked strings, driven through a soft clipper in pop-punk and rock. It is a backing track in a song's feel, not the record.
+- **The band shows up as light, not paint.** Each hit is a brief glow over the picture and leaves nothing on the paper, so it never uses up the canvas or uncovers a mural. The kick pulses up from the bottom (in Living sky, the sun swells), the snare throws a splash (sparks off the hills), hi-hats leave specks (twinkles), a crash bursts in a ring (a shooting star), piano notes glow as orbs placed by pitch (lanterns), and each guitar string is a line of light in strum order.
+- **Use headphones.** The microphone takes no echo cancellation, so a band coming out of the speakers would be painted as your own playing. **Speakers** asks Chrome to cancel the band from the microphone instead; that also processes your own sound a little, and has not been tried with a real amp.
+- A recording started while the band plays includes the band mixed with the microphone.
+
 ## Sharing a copy on Vercel
 
 The project deploys to Vercel as it is: `vercel.json` builds the pages into `site/` and the four files in `api/artwork/` serve the painted pictures. Painting, murals added in the page and the living sky are open to anyone with the link and cost nothing to serve. Painted sky is the only paid part, and on a hosted copy it is locked behind invite codes.
@@ -97,8 +107,9 @@ Things to know:
 - `src/sky.js`: the living sky's weather and the session summary, with no drawing code
 - `src/sky-view.js`: the still backdrop and the drawing of what playing adds
 - `src/demo-performance.js`: the built-in demo
+- `src/band.js`: play-along songs, chords and the arrangement, with no sound or drawing code; `src/band-audio.js` synthesises and schedules it; `src/band-view.js` draws the band's lights
 - `server/artwork-api.js`: painted pictures, invite codes and allowances; `server/hosted.js` and `api/artwork/`: the Vercel entry points
-- `tests/brush-painting.test.mjs`, `tests/living-sky.test.mjs`, `tests/invite-codes.test.mjs`: tests for the above
+- `tests/brush-painting.test.mjs`, `tests/living-sky.test.mjs`, `tests/invite-codes.test.mjs`, `tests/band.test.mjs`: tests for the above
 
 The microphone, room calibration, tone learning and recorder modules are shared with the earlier version.
 
