@@ -40,7 +40,8 @@ The lab is part of the copy on Vercel, at `/lab.html`, with a link from the stud
 - A visitor types their code under **IMAGE MODEL** in the lab's side panel. A code already typed in the studio is picked up without asking, and the other way round.
 - Every real picture is charged to that code's allowance, the same allowance Painted sky draws on. When it is used up the lab says so and goes back to stand-ins.
 - Without a valid code the server paints nothing. Everything else in the lab is free and needs no code.
-- **Paint real pictures** is still off each time the page loads, so a code alone sends nothing.
+- A valid code switches real pictures on, when it is typed and when a remembered one is found on a later visit. The **Paint real pictures** box, or **Turn off** in the strip above each experiment, switches them off.
+- Pictures are only asked for while someone plays in experiments 02, 03 or 04, and painting pauses after 40 pictures in a row until it is switched on again, so a page left open with the demo looping cannot keep spending.
 
 It needs `OPENAI_API_KEY` and `INVITE_CODES` in the Vercel project, as Painted sky does. The caveats in the main README apply here too: without a Redis store connected, an allowance can reset when Vercel restarts its servers.
 

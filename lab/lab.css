@@ -16,6 +16,14 @@
 .invite-box button:disabled,.invite-box input:disabled{opacity:.6;cursor:default}
 .invite-remove{font:inherit;font-size:11px;color:var(--muted);background:none;border:0;padding:0;margin-top:8px;text-decoration:underline;cursor:pointer}
 .invite-remove:hover{color:#dfe4d6}
+.real-bar{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-top:16px;padding:10px 14px;border:1px solid var(--line);border-radius:8px;background:#141815;font-size:12px;line-height:1.5;color:#b9bfae}
+.real-bar b{font-size:9px;letter-spacing:2px;font-weight:500;color:#a4aa98}
+.real-bar span{flex:1 1 260px}
+.real-bar button{font:inherit;font-size:12px;color:#131615;background:var(--accent);border:0;border-radius:6px;padding:7px 14px;cursor:pointer;white-space:nowrap}
+.real-bar.on{border-color:#7a6230;background:#1d1a12;color:#ffd28a}
+.real-bar.on b{color:#ffd28a}
+.real-bar.on button{background:none;color:#ffd28a;border:1px solid #7a6230}
+.invite-box input:focus{outline:2px solid var(--accent);outline-offset:2px}
 .keys-hint{font-size:11px;line-height:1.6;color:var(--muted);margin:10px 0 2px}
 kbd{font:inherit;font-size:10px;color:#dfe4d6;border:1px solid #3d4338;border-bottom-width:2px;border-radius:4px;padding:1px 5px;background:#141815}
 #intensity-meter span{background:var(--lab)}

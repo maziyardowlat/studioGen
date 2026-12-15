@@ -84,7 +84,10 @@ async function toggleDemo() {
 // server was started with LAB_PAID=on, and the switch in the side panel is on. While it is on,
 // the experiments send their requests to the image model instead of showing stand-ins. The
 // server stops at a spending limit for each run; a failure of any kind switches this off again.
-const real = { on: false, waiting: 0, chain: Promise.resolve() };
+const real = { on: false, waiting: 0, count: 0, chain: Promise.resolve() };
+// After this many pictures in a row painting pauses until it is switched on again, so a page
+// left open with the demo looping cannot keep spending.
+const REAL_RUN = 40;
 // On a shared copy the server only paints for an invite code: the same code, and the same
 // allowance, as Painted sky in the studio. It is kept in this browser under the same name, so a
 // code typed there also works here. On a private localhost no code is asked for.
@@ -109,16 +112,20 @@ async function checkInvite(code, quiet = false) {
     invite.code = code; invite.unlocked = true; invite.left = Number.isFinite(result.remaining) ? result.remaining : null;
     try { localStorage.setItem(INVITE_KEY, code); } catch { /* It still works for this visit. */ }
     $('invite-code').value = ''; clearError();
+    // The code is the gate, so a valid one switches real pictures on. The box can turn them off.
+    invite.checking = false; setReal(true);
   } catch (error) { if (!quiet) showError(error.message); }
   invite.checking = false; showAccount(); renderDetail();
 }
 function sendReal(body) {
   const run = async () => {
     if (!real.on) throw new Error('Real pictures were switched off before this one was sent.');
+    if (real.count >= REAL_RUN) throw new Error(`That was ${REAL_RUN} real pictures in a row, so painting has paused in case this page was left open. Switch it on again to carry on.`);
     const response = await fetch('/api/lab/paint', { method: 'POST', headers: { 'Content-Type': 'application/json', ...(invite.code ? { [INVITE_HEADER]: invite.code } : {}) }, body: JSON.stringify({ ...body, paid: true }) });
     const result = await response.json().catch(() => ({}));
     if (Number.isFinite(result.spent)) config = { ...config, spent: result.spent, pictures: result.pictures, budget: result.budget };
     if (Number.isFinite(result.allowance?.remaining)) invite.left = result.allowance.remaining;
+    if (response.ok && typeof result.dataURL === 'string') real.count++;
     if (!response.ok || typeof result.dataURL !== 'string') throw Object.assign(new Error(result.error || 'The picture could not be painted. Nothing was retried.'), { wrongCode: response.status === 401 && Boolean(config.invite) });
     return result.dataURL;
   };
@@ -131,7 +138,7 @@ function sendReal(body) {
 function setReal(on) {
   on = Boolean(on) && canPaint();
   if (on === real.on) { showAccount(); return; }
-  real.on = on;
+  real.on = on; real.count = 0;
   // Anything still waiting on a pretend clock, or on a real answer, is dropped with the old setting.
   styles.plan.latency = on ? Infinity : styles.latency; styles.plan.pending = null;
   popins.pop.configure({ latency: on ? Infinity : popins.latency }); popins.pop.reset(); popins.packing = null;
@@ -248,6 +255,7 @@ const styles = {
       this.plan.since = 0;
     } catch (error) { if (this.plan.pending === ticket) this.plan.pending = null; realFailed(error); }
   },
+  realNote() { return `On. While you play, each repaint is one real picture, about ${dollars(config.prices.style)}. The first is asked for after five seconds of playing, or press “Paint this now”.`; },
   // One picture from the words on screen, without waiting for the plan.
   async paintNow() {
     this.painting = true; renderDetail();
@@ -324,6 +332,11 @@ const popins = {
     if (real.on && this.pop.mode === 'live') this.feed();
     const latest = this.pop.log.at(-1);
     if (latest && latest.kind !== this.lastKind) { this.lastKind = latest.kind; renderDetail(); }
+  },
+  realNote() {
+    const missing = this.missing().length;
+    return this.pop.mode === 'live' ? `On. Every pop-in is its own real picture, one at a time, about ${dollars(config.prices.asset)} each. Play and they arrive as they are painted.`
+      : missing ? `On. Press “Paint this pack” to have this scene’s ${missing} sprites painted, about ${dollars(missing * config.prices.asset)}, then play.` : 'On. This scene’s sprites have been painted. Play and they pop in.';
   },
   // Real pictures, prepared pack: the sprites this scene uses, painted once and kept for the page.
   key(kind) { return `${SCENES[this.place].style}:${kind}`; },
@@ -414,6 +427,7 @@ const raw = {
     else { this.real = false; this.backdrop.show('', .8); }
     renderDetail();
   },
+  realNote() { return `On. Each capture of numbers is sent as it is taken, about ${dollars(config.prices.data)} each. Play for a few seconds, or press “Capture now”.`; },
   async send() {
     const data = this.captured || cleanData(this.window.summary()), number = this.captures, sent = performance.now();
     this.painting = true; renderDetail();
@@ -477,12 +491,23 @@ function renderGrid() {
     return card;
   }));
 }
+// A strip above every experiment's panel: whether the image model is in use here, and the one
+// thing to press next. The side panel has the same controls; this puts them where the eye is.
+function realBar() {
+  const uses = active !== fractals, button = (text, onclick) => el('button', { type: 'button', text, onclick });
+  const bar = (text, action) => el('div', { class: 'real-bar' + (uses && real.on ? ' on' : '') }, el('b', { text: 'IMAGE MODEL' }), el('span', { text }), action);
+  if (!uses) return bar('This experiment draws everything in your browser and never uses the image model. Experiments 02, 03 and 04 do.', button('Go to Style prompts', () => selectExperiment('styles')));
+  if (!config.paid) return bar(howToPaint(), null);
+  if (config.invite && !invite.unlocked) return bar('Real pictures are available here with an invite code: the same one as Painted sky in the studio.', button('Enter invite code', () => { const input = $('invite-code'); input.scrollIntoView({ block: 'center' }); input.focus({ preventScroll: true }); }));
+  if (!real.on) return bar('Off. This experiment is showing stand-ins.', button('Turn on real pictures', () => { clearError(); setReal(true); }));
+  return bar(active.realNote(), button('Turn off', () => setReal(false)));
+}
 function renderDetail() {
   // Rebuilding the panel must not throw away what is being typed.
   const typing = document.activeElement?.id === 'artist-query' ? document.activeElement.value : null;
   $('experiment-detail').replaceChildren(
     el('div', { class: 'detail-head' }, el('div', {}, el('h3', { text: active.name }), el('p', { text: active.describe })), el('div', { class: 'detail-actions' }, ...active.controls().filter(Boolean))),
-    active.panel());
+    realBar(), active.panel());
   if (typing !== null) { const input = $('artist-query'); input.value = typing; input.focus(); }
 }
 
