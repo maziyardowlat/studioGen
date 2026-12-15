@@ -9,7 +9,9 @@ export const LEADS=['rest','melody','harmony','octave'];
 export const DRUMS=['off','halftime','backbeat','double','blast'];
 export const TUNINGS={'Drop D':[38,45,50,55,59,64],'E standard':[40,45,50,55,59,64]};
 export const RIG={gain:8,bass:6,mid:4,treble:6,presence:6,boost:true,tight:true};
-export const FEEL={vibrato:6,slides:4,bends:5,delay:4,reverb:4};
+// The lead plays the melody as written by default: every note picked, a little vibrato on long
+// notes. Slides and bends add glides the pianist never played, so they start at zero.
+export const FEEL={vibrato:3,slides:0,bends:0,delay:4,reverb:4};
 export const LEVELS={rhythm:7,lead:7,bass:6,drums:6};
 
 export const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
@@ -259,7 +261,7 @@ export function normalizePlan(plan,fallback){
 }
 
 // Pick, hammer, slide or bend into each note, and how much vibrato it gets.
-export function articulate(line,{vibrato=6,slides=5,bends=5}={}){
+export function articulate(line,{vibrato=3,slides=0,bends=0}={}){
   const out=[];
   line.forEach((n,i)=>{
     const next=line[i+1],prev=out.at(-1);
@@ -272,10 +274,11 @@ export function articulate(line,{vibrato=6,slides=5,bends=5}={}){
     if(prev && Math.abs(prev.time+prev.duration-n.time)<.02 && n.time-prev.time<1.6){
       const step=n.pitch-prev.pitch,size=Math.abs(step);
       if(step>0 && size<=2 && e.duration>=.38 && chance(i,1)<bends/10){e.attack='bend';e.glide=.08+.03*size}
-      else if(size>0 && size<=2 && chance(i,2)<.85){e.attack='legato';e.glide=.012}
+      else if(size>0 && size<=2 && chance(i,2)<slides/10){e.attack='legato';e.glide=.012}
       else if(size>=3 && size<=7 && chance(i,3)<slides/10){e.attack='slide';e.glide=.045+.008*size}
     }
-    if(e.duration>=.34)e.vibrato=vibrato/10*.5*Math.min(1,e.duration/.8);
+    // Vibrato only on notes long enough to hold first, and at most a fifth of a semitone.
+    if(e.duration>=.5)e.vibrato=vibrato/10*.22*Math.min(1,(e.duration-.3)/.7);
     out.push(e);
   });
   return out;

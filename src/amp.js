@@ -121,7 +121,7 @@ export function leadTrack(events,length,rate,seed=1){
   const hold=.4/rate;
   events.forEach((e,k)=>{
     const start=Math.max(0,Math.round(e.time*rate)),end=Math.min(length,Math.round((e.time+e.duration)*rate));
-    const from=e.attack==='pick'?e.pitch:previous,glide=Math.max(1,e.glide*rate),settle=.16*rate,sustain=decay(4,midiHz(e.pitch));
+    const from=e.attack==='pick'?e.pitch:previous,glide=Math.max(1,e.glide*rate),settle=.28*rate,sustain=decay(4,midiHz(e.pitch));
     for(let n=start;n<end;n++){
       const t=n-start;
       let p=e.pitch;
@@ -131,7 +131,7 @@ export function leadTrack(events,length,rate,seed=1){
       }
       if(e.vibrato && t>settle){
         const v=(t-settle)/rate;
-        p+=e.vibrato*Math.min(1,v/.3)*(.5-.5*Math.cos(2*Math.PI*5.4*v));
+        p+=e.vibrato*Math.min(1,v/.4)*(.5-.5*Math.cos(2*Math.PI*5.2*v));
       }
       pitch[n]=p;
       loss[n]=sustain;

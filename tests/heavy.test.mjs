@@ -158,6 +158,15 @@ test('rhythm guitar, bass and drums share the same beats',()=>{
   const gaps=beats.slice(1).map((t,i)=>t-beats[i]).filter(g=>g<1);
   assert.ok(gaps.every(g=>g>.2),gaps.join(' '));
 });
+test('by default the lead picks every melody note as written, with no glides',()=>{
+  const line=[74,77,74,79,77,74,81,79,77,76].map((p,i)=>note(i*.5,p,.45,.65));
+  const out=articulate(line);
+  assert.ok(out.every(e=>e.attack==='pick' && e.glide===0),out.map(e=>e.attack).join(' '));
+  assert.deepEqual(out.map(e=>e.pitch),line.map(n=>n.pitch));
+  // Long notes get a little vibrato, never wider than a quarter of a semitone.
+  const held=articulate([note(0,74,1.2,.7)]);
+  assert.ok(held[0].vibrato>0 && held[0].vibrato<=.25);
+});
 test('a chord change heard just after a beat is played on that beat',()=>{
   const beats=[0,.5,1,1.5,2,2.5,3];
   const moved=onBeats([{time:0,end:2.012,root:2,name:'Dm'},{time:2.012,end:3.5,root:0,name:'C'}],beats,.5);
