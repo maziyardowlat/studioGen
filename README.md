@@ -258,11 +258,13 @@ allows a module worker. The drums use the Tone.js acoustic kit when it downloads
 drums otherwise. Every knob, the tuning (Drop D or E standard) and each section's parts can be
 changed by hand. Tab shows the lead or the rhythm guitar in the chosen tuning.
 
-Two windows under the player follow playback (src/visual.js). **Piano** is the recording as Basic
-Pitch heard it: a piano roll with the tune and the left hand in different colours, and a keyboard
-that lights the keys sounding now. **Band** shows the arrangement on the time the guitars play to,
-one lane each: the lead's line, the rhythm guitar's palm mutes and open chords (named where the
-chord changes), the bass, and kick, snare and cymbals on separate rows.
+Two windows under the player follow playback (src/visual.js). **Your recording** plays the
+uploaded video muted, held in sync with the audio through play, pause and seeking; for audio, or
+a video the browser cannot show, it is a piano roll of what Basic Pitch heard instead. **The
+band** is a dark stage with two guitarists, a bassist and a drummer in silhouette, each moving
+to their own part: the rhythm guitarist picks every stroke, the lead's fretting hand follows the
+melody up and down the neck, the drummer's sticks land on the real kicks, snares and cymbals,
+and the lights pulse with the drums and build with each section.
 
 **Produce with AI** sends one paid request to /api/producer (server/producer.js, the same model
 as the Session Band arranger). It carries the title, tempo, key and, per section, the chords,

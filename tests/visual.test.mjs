@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {rollRange,bandLanes} from '../src/visual.js';
+import {rollRange,prepareStage,stageAt} from '../src/visual.js';
 import {analyze,autoPlan,perform} from '../src/heavy.js';
 
 const note=(time,pitch,duration=.4,level=.6)=>({time,pitch,duration,level});
@@ -25,31 +25,31 @@ test('the piano window spans the notes with room, and at least two octaves',()=>
   assert.ok(a>=21 && b-a>=24);
 });
 
-test('every part of the band lands in its own lane, inside it',()=>{
-  const a=analyze(piece(),20),show=perform(a,autoPlan(a));
-  const items=bandLanes(show);
-  const count=lane=>items.filter(i=>i.lane===lane).length;
-  assert.equal(count('lead'),show.lead.length);
-  assert.equal(count('rhythm'),show.rhythm.length);
-  assert.equal(count('bass'),show.bass.length);
-  assert.equal(count('drums'),show.drums.length);
-  for(const i of items){
-    assert.ok(i.y>=0 && i.y<=1,i.lane+' at '+i.y);
-    assert.ok(i.end>i.start);
-  }
-  for(let k=1;k<items.length;k++)assert.ok(items[k].start>=items[k-1].start);
+test('the band on stage plays exactly what the arrangement plays',()=>{
+  const a=analyze(piece(),20),plan=autoPlan(a),show=perform(a,plan);
+  const stage=prepareStage(show,a.sections.map((s,i)=>({start:s.start,intensity:plan[i].intensity})));
+  // Right on each stroke and hit, the player has just played it.
+  for(const r of show.rhythm.slice(0,40)){const at=stageAt(stage,r.time+.001).rhythm;assert.ok(at.since<.002 && at.sounding)}
+  for(const d of show.drums.slice(0,40))assert.ok(stageAt(stage,d.time+.001).drums[d.voice].since<.002);
+  for(const n of show.lead){const at=stageAt(stage,n.time+.01).lead;assert.equal(at.pitch,n.pitch);assert.ok(at.sounding)}
+  // Before anyone plays, nobody has played.
+  const start=stageAt(stage,-1);
+  assert.equal(start.rhythm.since,Infinity);
+  assert.equal(start.drums.kick.since,Infinity);
+  assert.equal(start.lead.sounding,false);
 });
 
-test('a chord name shows where the rhythm guitar changes chord, not on every stroke',()=>{
-  const show={lead:[],bass:[],drums:[],rhythm:[
-    {time:0,duration:.25,pitches:[38,45,50],mute:.08,level:1},
-    {time:.25,duration:.25,pitches:[38,45],mute:.85,level:.9},
-    {time:.5,duration:.25,pitches:[38,45,50],mute:.08,level:1},
-    {time:.75,duration:.25,pitches:[36,43,48],mute:.08,level:1}]};
-  assert.deepEqual(bandLanes(show).map(i=>i.label),['D5','','','C5']);
+test('each player knows how long until their next stroke, for the drummer to lift the sticks',()=>{
+  const show={lead:[],bass:[],rhythm:[],drums:[{time:1,voice:'snare',level:.8},{time:1.5,voice:'snare',level:.8}]};
+  const at=stageAt(prepareStage(show),1.2).drums.snare;
+  assert.ok(Math.abs(at.since-.2)<1e-9 && Math.abs(at.until-.3)<1e-9);
+  assert.equal(stageAt(prepareStage(show),2).drums.snare.until,Infinity);
 });
 
-test('drums sit on three rows: kick low, snare in the middle, cymbals on top',()=>{
-  const show={lead:[],bass:[],rhythm:[],drums:['kick','snare','hat','crash','ride'].map((voice,i)=>({time:i,voice,level:.8}))};
-  assert.deepEqual(bandLanes(show).map(i=>i.y),[0,.5,1,1,1]);
+test('the stage follows how big each section is',()=>{
+  const show={lead:[],bass:[],rhythm:[],drums:[]};
+  const stage=prepareStage(show,[{start:0,intensity:2},{start:10,intensity:5}]);
+  assert.equal(stageAt(stage,3).intensity,2);
+  assert.equal(stageAt(stage,12).intensity,5);
+  assert.equal(stageAt(prepareStage(show),12).intensity,3);
 });

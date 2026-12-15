@@ -57,6 +57,7 @@ async function load(file){
     status('Reading audio…');
     el('name').textContent=file?.name||'Piano study';
     original=file?await decode(file):await demo();
+    showFilm(file);
     const data=original.getChannelData(0);
     const analysis=timing(data,rate);
     bpm=analysis.bpm;
@@ -113,7 +114,7 @@ function rebuild(){
   el('rig').hidden=!loud;el('clean').hidden=loud;
   if(loud){
     show=perform(heavy,plan,{feel:readFeel(),tuning:el('tuning').value});
-    rolls.band(show);
+    rolls.band(show,heavy.sections.map((s,i)=>({start:s.start,intensity:plan[i]?.intensity??3})));
     const rig=readRig();
     el('sound').textContent='High-gain rig · renders on this device when you press play.';
     el('tone').textContent='Mustang starting point · Metal 2000, gain '+rig.gain+', treble '+rig.treble+', middle '+rig.mid+', bass '+rig.bass+(rig.boost?', Overdrive pedal in front, level up, gain low':'')+(el('tuning').value==='Drop D'?' · tune the low E down to D':'');
@@ -147,6 +148,7 @@ function rebuild(){
 function display(t){
   el('clock').textContent=stamp(t)+' / '+stamp(original.duration);
   el('seek').value=t;
+  follow(t);
   rolls.draw(t);
   if(heavy && !el('rig').hidden){
     const k=heavy.sections.findLastIndex(s=>s.start<=t+.01);
@@ -354,9 +356,30 @@ for(const id of ['voice','chorus','room']){
     if(resume)play();
   };
 }
+// The uploaded video plays muted beside the audio. It is nudged back whenever it drifts, and
+// shows the right frame when paused or seeking. Without a picture the piano roll stands in.
+function showFilm(file){
+  const film=el('film');
+  if(film.src)URL.revokeObjectURL(film.src);
+  film.removeAttribute('src');
+  const video=file && (file.type.startsWith('video/') || /\.(mov|mp4|m4v|webm)$/i.test(file.name));
+  const fallback=()=>{film.hidden=true;el('piano-roll').hidden=false;el('roll-key').hidden=false};
+  fallback();
+  if(!video)return;
+  film.onloadeddata=()=>{if(!film.videoWidth)return fallback();film.hidden=false;el('piano-roll').hidden=true;el('roll-key').hidden=true;film.currentTime=+el('seek').value||0};
+  film.onerror=fallback;
+  film.src=URL.createObjectURL(file);
+}
+function follow(t){
+  const film=el('film');
+  if(film.hidden || !film.src)return;
+  const gap=Math.abs(film.currentTime-t);
+  if(film.paused?gap>.04:gap>.2)film.currentTime=t;
+}
 let request=0,frame;
 function stop(){
   request++;
+  el('film').pause();
   cancelAnimationFrame(frame);
   for(const src of playing)src.stop();
   playing=[];el('play').textContent='Play';
@@ -377,6 +400,8 @@ async function play(){
       src.buffer=buffer;gain.gain.value=buffers.length===2?.55:1;
       src.connect(gain).connect(ctx.destination);src.start(at,offset);playing.push(src);
     }
+    const film=el('film');
+    if(!film.hidden && film.src){film.currentTime=offset;film.play().catch(()=>{})}
     el('play').textContent='Pause';
     function update(){
       const t=Math.max(offset,ctx.currentTime-started);
