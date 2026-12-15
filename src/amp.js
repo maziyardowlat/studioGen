@@ -386,10 +386,9 @@ export function renderRig(performance,seconds,{rig=RIG,feel=FEEL,levels=LEVELS,r
     add(room[0],.22*drumLevel,-1);add(room[1],.22*drumLevel,1);
   }
   const leadRig={...rig,mid:clamp(rig.mid+2,0,10),bass:clamp(rig.bass-1,0,10),tight:false};
-  for(const [events,gain,pan,seed] of [[performance.lead,.62,0,1],[performance.harmony,.48,.38,2]]){
-    if(!events.length || !leadLevel)continue;
-    const dry=amp(leadTrack(events,length,rate,seed),rate,leadRig);
-    add(dry,gain*leadLevel,seed===2?pan:-.06);
+  if(performance.lead.length && leadLevel){
+    const gain=.62,dry=amp(leadTrack(performance.lead,length,rate,1),rate,leadRig);
+    add(dry,gain*leadLevel,-.06);
     const [dl,dr]=pingPong(dry,rate,clamp(performance.beat*1.5,.25,.6));
     const echo=feel.delay/10*.42*gain*leadLevel;
     add(dl,echo,-.8);add(dr,echo,.8);

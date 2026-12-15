@@ -5,7 +5,9 @@
 import {noteLabel} from './band.js';
 
 export const RHYTHMS=['rest','sustain','chug','drive','gallop','tremolo'];
-export const LEADS=['rest','melody','harmony','octave'];
+// The lead is one guitar playing one note at a time: stacked harmonies and octaves on a piano
+// melody sound wrong on guitar.
+export const LEADS=['rest','melody'];
 export const DRUMS=['off','halftime','backbeat','double','blast'];
 export const TUNINGS={'Drop D':[38,45,50,55,59,64],'E standard':[40,45,50,55,59,64]};
 export const RIG={gain:8,bass:6,mid:4,treble:6,presence:6,boost:true,tight:true};
@@ -207,7 +209,7 @@ export function sections(accompaniment,chordList,duration){
   return result.slice(0,16);
 }
 
-// The key as a major scale (its relative minor uses the same notes), for diatonic harmony.
+// The key as a major scale (its relative minor uses the same notes).
 export function scale(notes){
   const weights=Array(12).fill(0);
   for(const n of notes)weights[n.pitch%12]+=Math.min(n.duration,1)*n.level;
@@ -217,13 +219,6 @@ export function scale(notes){
     if(fit>best){best=fit;tonic=k}
   }
   return [0,2,4,5,7,9,11].map(d=>(tonic+d)%12);
-}
-// A third above in the key, the way twin lead guitars harmonize.
-export function harmonize(pitch,steps){
-  const degree=steps.indexOf(pitch%12);
-  if(degree<0)return pitch+3;
-  const target=steps[(degree+2)%7];
-  return pitch+((target-pitch%12+12)%12);
 }
 
 export function analyze(notes,duration){
@@ -264,7 +259,7 @@ export function autoPlan(analysis){
     if(bare)return {rhythm:'rest',lead:'melody',drums:'off',intensity:2};
     if(!s.busy)return {rhythm:'sustain',lead:'melody',drums:i===0?'off':'halftime',intensity:i===0?2:4};
     const step=Math.min(3,Math.floor(k++*4/Math.max(1,busy)));
-    return {rhythm:['chug','drive','gallop','tremolo'][step],lead:['melody','melody','harmony','octave'][step],
+    return {rhythm:['chug','drive','gallop','tremolo'][step],lead:'melody',
       drums:['halftime','halftime','double','double'][step],intensity:[3,4,4,5][step]};
   });
 }
@@ -311,7 +306,7 @@ function voicing(root,tuning){
 // the recording even when the tempo drifts.
 export function perform(analysis,plan,{feel=FEEL,tuning=analysis.tuning}={}){
   const {beat}=analysis;
-  const rhythm=[],bass=[],leadLine=[],harmony=[],drums=[];
+  const rhythm=[],bass=[],leadLine=[],drums=[];
   // One steady pulse for the whole piece, shared by the rhythm guitar, bass and drums.
   const track=pulseTrack(attacks(leftHand(analysis.accompaniment)),beat);
   // Chord changes move onto the nearest beat, so a change heard a few milliseconds after the
@@ -364,11 +359,9 @@ export function perform(analysis,plan,{feel=FEEL,tuning=analysis.tuning}={}){
     for(const n of line){
       const pitch=n.pitch+shift,level=n.level*(.75+.06*part.intensity);
       leadLine.push({...n,pitch,level,section:i});
-      if(part.lead==='harmony')harmony.push({...n,pitch:harmonize(pitch,analysis.steps),level:level*.9});
-      if(part.lead==='octave')harmony.push({...n,pitch:pitch+12>88?pitch-12:pitch+12,level:level*.8});
     }
   });
-  return {rhythm,bass,drums,lead:articulate(leadLine,feel),harmony:articulate(harmony,{...feel,bends:0}),tuning,beat};
+  return {rhythm,bass,drums,lead:articulate(leadLine,feel),tuning,beat};
 }
 
 // The band's pulse. Basic Pitch places onsets a few tens of milliseconds either side of the

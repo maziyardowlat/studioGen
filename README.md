@@ -247,7 +247,7 @@ double-tracked rhythm guitars, a lead, a bass and drums. src/heavy.js splits the
 into the melody and the left hand (dropping the octave ghosts Basic Pitch adds over held notes),
 estimates major and minor chords with a smoothed path, and cuts the piece into sections where
 the texture changes. Each section gets a rhythm part (sustain, chug, drive, gallop, tremolo), a
-lead part (melody, twin harmony in thirds, octave) and a drum pattern. The rhythm guitar and the
+lead part (the melody, one note at a time, or rest) and a drum pattern. The rhythm guitar and the
 drums pick where the pianist's left hand plays, so they follow rubato. The lead slides, hammers,
 bends and adds vibrato on held notes.
 

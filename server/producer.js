@@ -4,7 +4,7 @@ import { arrangerModel } from './arrange.js';
 // key, chords and melody range per section — never audio or notes) and a request in words, and
 // answers with an amp setting and a part for each section. The browser renders the sound.
 const RHYTHMS=['rest','sustain','chug','drive','gallop','tremolo'];
-const LEADS=['rest','melody','harmony','octave'];
+const LEADS=['rest','melody'];
 const DRUMS=['off','halftime','backbeat','double','blast'];
 const knob={type:'integer',minimum:0,maximum:10};
 const knobs=names=>({type:'object',additionalProperties:false,required:names,properties:Object.fromEntries(names.map(n=>[n,knob]))});
@@ -53,7 +53,7 @@ const instructions=`You produce high-gain electric guitar covers of solo piano p
 
 Rhythm guitar (double-tracked, power chords on the chord roots, picking where the left hand plays):
 rest = silent; sustain = big ringing chords on each chord change; chug = palm-muted chugs following the left hand, open accents on chord changes; drive = chugs doubled to sixteenths; gallop = eighth plus two sixteenths, Iron Maiden style; tremolo = fast open tremolo picking, the most epic and intense.
-Lead guitar (plays the piano melody): rest; melody = single lead; harmony = twin lead in diatonic thirds; octave = melody doubled an octave up, for the climax.
+Lead guitar (plays the piano melody, one note at a time): rest; melody = single lead. Build intensity with the rhythm guitar and drums, not by doubling the lead.
 Drums (they lock to the same beat as the rhythm guitar, which follows the pianist's left hand): off; halftime = heavy and spacious, the safe choice; backbeat = twice as busy, for driving sections; double = double-kick under a half-time snare; blast = blast beat, only for the most extreme moments or when asked.
 Intensity 1 to 5 is how hard that section is played.
 

@@ -14,7 +14,7 @@ const plan={name:'Ashes',notes:'Big and dark.',tuning:'Drop D',
   rig:{gain:8,bass:6,mid:4,treble:6,presence:6,boost:true,tight:true},
   feel:{vibrato:7,slides:5,bends:5,delay:4,reverb:5},levels:{rhythm:7,lead:8,bass:6,drums:7},
   sections:[{rhythm:'sustain',lead:'melody',drums:'off',intensity:2},{rhythm:'chug',lead:'melody',drums:'halftime',intensity:3},
-    {rhythm:'gallop',lead:'harmony',drums:'double',intensity:4},{rhythm:'tremolo',lead:'octave',drums:'double',intensity:5}]};
+    {rhythm:'gallop',lead:'melody',drums:'double',intensity:4},{rhythm:'tremolo',lead:'melody',drums:'double',intensity:5}]};
 const provider=value=>Response.json({choices:[{message:{content:JSON.stringify(value)}}]});
 
 test('the producer blocks cross-origin, unconfirmed, malformed and uninvited requests before spending',async()=>{
@@ -70,6 +70,6 @@ test('every knob in the schema is a bounded integer and every part an enum',()=>
   for(const group of ['feel','levels'])for(const field of Object.values(properties[group].properties))
     assert.deepEqual([field.type,field.minimum,field.maximum],['integer',0,10]);
   const part=properties.sections.items.properties;
-  assert.ok(part.rhythm.enum.includes('tremolo') && part.lead.enum.includes('harmony') && part.drums.enum.includes('halftime'));
+  assert.ok(part.rhythm.enum.includes('tremolo') && part.lead.enum.join()==='rest,melody' && part.drums.enum.includes('halftime'));
   assert.deepEqual(Object.keys(part).sort(),properties.sections.items.required.slice().sort());
 });

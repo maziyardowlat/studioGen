@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {split,analyze,autoPlan,normalizePlan,perform,articulate,harmonize,pulseTrack,onBeats,tabNotes,rhythmTab,TUNINGS,RHYTHMS,LEADS,DRUMS} from '../src/heavy.js';
+import {split,analyze,autoPlan,normalizePlan,perform,articulate,pulseTrack,onBeats,tabNotes,rhythmTab,TUNINGS,RHYTHMS,LEADS,DRUMS} from '../src/heavy.js';
 import {renderRig,leadTrack,rhythmTrack,amp,gate,RATE} from '../src/amp.js';
 import {arrange} from '../src/transcription.js';
 
@@ -82,8 +82,10 @@ test('the automatic plan builds up and uses only known parts',()=>{
 });
 test('an AI plan is clamped and unknown parts fall back to the automatic choice',()=>{
   const auto=[{rhythm:'chug',lead:'melody',drums:'halftime',intensity:3},{rhythm:'drive',lead:'melody',drums:'halftime',intensity:4}];
-  const plan=normalizePlan([{rhythm:'djent',lead:'octave',drums:'blast',intensity:9}],auto);
-  assert.deepEqual(plan,[{rhythm:'chug',lead:'octave',drums:'blast',intensity:5},auto[1]]);
+  const plan=normalizePlan([{rhythm:'djent',lead:'rest',drums:'blast',intensity:9}],auto);
+  assert.deepEqual(plan,[{rhythm:'chug',lead:'rest',drums:'blast',intensity:5},auto[1]]);
+  // Plans saved before the lead lost its harmony and octave parts fall back to the melody.
+  assert.equal(normalizePlan([{lead:'harmony'},{lead:'octave'}],auto).every((p,i)=>p.lead===auto[i].lead),true);
 });
 test('rhythm plays power chords on the chord root in the low register of the tuning',()=>{
   const a=analyze(piece(),20);
@@ -110,7 +112,7 @@ test('the busier rhythm modes subdivide and silence stays silent',()=>{
   assert.ok(count('drive')>count('chug'));
   assert.ok(count('tremolo')>count('drive'));
   const quiet=perform(a,a.sections.map(()=>({rhythm:'rest',lead:'rest',drums:'off',intensity:3})));
-  assert.deepEqual([quiet.lead.length,quiet.harmony.length,quiet.drums.length,quiet.bass.length],[0,0,0,0]);
+  assert.deepEqual([quiet.lead.length,quiet.drums.length,quiet.bass.length],[0,0,0]);
 });
 test('legato steps, slides and bends glide from the previous note instead of re-picking',()=>{
   const line=[note(0,64,.5),note(.5,66,.6),note(1.1,71,.4),note(1.5,72,.9)];
@@ -122,12 +124,11 @@ test('legato steps, slides and bends glide from the previous note instead of re-
   assert.ok(e[3].vibrato>0);
   assert.ok(articulate(line,{vibrato:0}).every(x=>x.vibrato===0));
 });
-test('twin harmony stays in the key',()=>{
-  const dMinor=[5,7,9,10,0,2,4];
-  assert.equal(harmonize(62,dMinor),65);
-  assert.equal(harmonize(65,dMinor),69);
-  assert.equal(harmonize(69,dMinor),72);
-  for(let p=60;p<84;p++)if(dMinor.includes(p%12))assert.ok(dMinor.includes(harmonize(p,dMinor)%12));
+test('the lead never plays two notes at once, in any section',()=>{
+  const a=analyze(piece(),20),show=perform(a,autoPlan(a));
+  assert.deepEqual(LEADS,['rest','melody']);
+  assert.equal(show.harmony,undefined);
+  show.lead.forEach((n,i)=>{if(i)assert.ok(n.time>=show.lead[i-1].time+show.lead[i-1].duration-1e-9,'overlap at '+n.time)});
 });
 test('the pulse follows a pianist who slows down',()=>{
   const times=[];
