@@ -6,12 +6,14 @@ import {extractAAC} from './movie.js';
 import {spectral,neural,arrange,modes,midi,suggestCapo,rhythm,tuning} from './transcription.js';
 import {analyze,autoPlan,normalizePlan,perform,describe,tabNotes,rhythmTab,TUNINGS,RIG,FEEL,LEVELS,RHYTHMS,LEADS,DRUMS} from './heavy.js';
 import {renderRig,RATE} from './amp.js';
+import {createRolls} from './visual.js';
 
 const el=id=>document.getElementById(id);
 const status=text=>el('status').textContent=text;
 let rhythmNotes,ctx,original,notes,bpm,groups,guitar,started,current=-1,playing=[],busy=false,revision=0;
 let heavy,plan,show,section=-1;
 const rate=22050;
+const rolls=createRolls(document.getElementById('piano-roll'),document.getElementById('band-roll'));
 for(let i=1;i<=9;i++) el('capo').add(new Option(i,i));
 const stamp=t=>Math.floor(t/60)+':'+String(Math.floor(t%60)).padStart(2,'0');
 function demo(){
@@ -81,6 +83,7 @@ async function load(file){
     el('chords').textContent='Estimated chords (4 beats each) · '+chords;
     rhythmNotes=rhythm(notes,parseProgression(chords).chords,bpm,analysis.start);
     heavy=analyze(notes,original.duration);
+    rolls.piano(heavy.melody,heavy.accompaniment,heavy.sections);
     plan=autoPlan(heavy);
     setRig(RIG,FEEL,LEVELS,heavy.tuning);
     el('take-name').textContent=el('take-notes').textContent='';
@@ -110,6 +113,7 @@ function rebuild(){
   el('rig').hidden=!loud;el('clean').hidden=loud;
   if(loud){
     show=perform(heavy,plan,{feel:readFeel(),tuning:el('tuning').value});
+    rolls.band(show);
     const rig=readRig();
     el('sound').textContent='High-gain rig · renders on this device when you press play.';
     el('tone').textContent='Mustang starting point · Metal 2000, gain '+rig.gain+', treble '+rig.treble+', middle '+rig.mid+', bass '+rig.bass+(rig.boost?', Overdrive pedal in front, level up, gain low':'')+(el('tuning').value==='Drop D'?' · tune the low E down to D':'');
@@ -122,6 +126,8 @@ function rebuild(){
     el('tone').textContent='Mustang starting point · '+({Smooth:'Twin Clean, gain 3, chorus rate 2, depth 5, reverb 2',Melody:'Deluxe Clean, gain 4, light delay',Rhythm:'Twin Clean, gain 3, spring reverb 2',Fingerstyle:'Princeton, gain 3, light compression',Faithful:'Twin Clean, gain 2, reverb 2'})[style];
     groups=arrange(style==='Smooth'?smoothPart(notes):style==='Rhythm'?rhythmNotes:notes,style,+el('capo').value,el('reach').value==='Easy');
   }
+  if(!loud)rolls.band(null);
+  el('band-pane').hidden=!loud;
   el('keys').innerHTML=names(strings()).join('<br>');
   el('editor').hidden=!groups.length && !loud;
   if(!groups.length && !loud) throw Error('No playable notes found.');
@@ -141,6 +147,7 @@ function rebuild(){
 function display(t){
   el('clock').textContent=stamp(t)+' / '+stamp(original.duration);
   el('seek').value=t;
+  rolls.draw(t);
   if(heavy && !el('rig').hidden){
     const k=heavy.sections.findLastIndex(s=>s.start<=t+.01);
     if(k!==section){
@@ -385,6 +392,7 @@ function jump(t){
   if(resume) play();
 }
 el('play').onclick=()=>el('play').textContent==='Play'?play():stop();
+addEventListener('resize',()=>{if(original)rolls.draw(+el('seek').value)});
 el('seek').oninput=()=>jump(+el('seek').value);
 el('mix').onchange=()=>jump(+el('seek').value);
 for(const id of ['style','reach','capo']) el(id).onchange=replan;

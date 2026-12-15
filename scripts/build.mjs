@@ -23,7 +23,7 @@ const standalone = assets['/session.html'].body
   .replace('href="/"','href="#file"').replace('/transcribe.html','Transcribe.html');
 await writeFile('dist/SessionBand.html',standalone);
 
-const transcriptionScripts=['band','band-audio','session-samples','session-engine','movie','electric','transcription','heavy','amp','transcribe'].map(name=>
+const transcriptionScripts=['band','band-audio','session-samples','session-engine','movie','electric','transcription','heavy','amp','visual','transcribe'].map(name=>
   assets['/src/'+name+'.js'].body.replace(/^import .*;$/gm,'').replace(/^export /gm,'')
 ).join('\n');
 const transcribe=assets['/transcribe.html'].body
