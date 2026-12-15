@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {split,analyze,autoPlan,normalizePlan,perform,articulate,pulseTrack,beatGrid,onBeats,tabNotes,rhythmTab,TUNINGS,RHYTHMS,LEADS,DRUMS} from '../src/heavy.js';
+import {split,analyze,autoPlan,normalizePlan,perform,articulate,pulseTrack,steady,onBeats,tabNotes,rhythmTab,TUNINGS,RHYTHMS,LEADS,DRUMS} from '../src/heavy.js';
 import {renderRig,leadTrack,rhythmTrack,amp,gate,RATE} from '../src/amp.js';
 import {arrange} from '../src/transcription.js';
 
@@ -186,7 +186,8 @@ function rubato(){
   const notes=[],steps=[];
   let t=1;
   for(let k=0;k<24;k++){
-    const step=.97*(1+.12*Math.sin(k*.7));
+    // The pianist pushes and pulls each beat by up to a tenth, around a slowly easing tempo.
+    const step=(.95+.004*k)*(1+.1*(k%2?1:-1)*(k%3?1:.5));
     steps.push(t);
     notes.push(note(t,[62,65,67,69][k%4],step*.9,.65));
     const inner=k%5===3?[0,.33,.66]:[0,.25,.5,.75];
@@ -195,12 +196,21 @@ function rubato(){
   }
   return {notes,steps,end:t};
 }
-test('the band plays four even pulses under each step of the tune, through rubato',()=>{
+test('the band holds a steady tempo through rubato, with the tune on its beats',()=>{
   const {notes,steps,end}=rubato();
   const a=analyze(notes,end+1);
-  const beats=beatGrid(a).map(b=>b.time);
-  for(const s of steps)assert.ok(beats.some(b=>Math.abs(b-s)<.01),'no beat on the tune at '+s.toFixed(2));
-  steps.slice(1).forEach((s,i)=>assert.equal(beats.filter(b=>b>=steps[i]-.01 && b<s-.01).length,4,'step at '+steps[i].toFixed(2)));
+  const {track,warp}=steady(a);
+  const beats=track.map(b=>b.time);
+  // The pianist's beats swing by a fifth from one to the next; the band's pulse barely moves.
+  const gaps=beats.slice(1).map((b,i)=>b-beats[i]);
+  gaps.slice(1).forEach((g,i)=>assert.ok(Math.abs(g/gaps[i]-1)<.04,'pulse jumps '+(100*(g/gaps[i]-1)).toFixed(1)+'%'));
+  // Every main note of the tune is played on a beat, with four pulses between them...
+  const lead=perform(a,a.sections.map(()=>({rhythm:'chug',lead:'melody',drums:'halftime',intensity:3}))).lead;
+  assert.equal(lead.length,steps.length);
+  for(const n of lead)assert.ok(beats.some(b=>Math.abs(b-n.time)<1e-6),'lead note off the beat at '+n.time.toFixed(2));
+  lead.slice(1).forEach((n,i)=>assert.equal(beats.filter(b=>b>=lead[i].time-1e-6 && b<n.time-1e-6).length,4));
+  // ...and the band stays close to the pianist.
+  for(const t of steps)assert.ok(Math.abs(warp(t)-t)<.12,'drifts '+(warp(t)-t).toFixed(3)+' s at '+t.toFixed(2));
 });
 test('the tune drops re-struck notes and quiet chord tones, never the main notes',()=>{
   const {notes,steps,end}=rubato();

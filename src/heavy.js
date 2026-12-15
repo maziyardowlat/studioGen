@@ -334,11 +334,11 @@ function voicing(root,tuning){
 
 // Turn the plan into what each guitar plays. Times are the piano's own, so the guitars sit on
 // the recording even when the tempo drifts.
-export function perform(analysis,plan,{feel=FEEL,tuning=analysis.tuning}={}){
+export function perform(source,plan,{feel=FEEL,tuning=source.tuning}={}){
+  // One steady pulse for the whole piece, shared by every part, with the piece moved onto it.
+  const {analysis,track}=steady(source);
   const {beat}=analysis;
   const rhythm=[],bass=[],leadLine=[],drums=[];
-  // One steady pulse for the whole piece, shared by the rhythm guitar, bass and drums.
-  const track=beatGrid(analysis);
   // Chord changes move onto the nearest beat, so a change heard a few milliseconds after the
   // beat is still played on it rather than one stroke late.
   const chordList=onBeats(analysis.chords,track.map(p=>p.time),beat);
@@ -455,47 +455,70 @@ export function pulseTrack(onsets,beat,{smooth=true,strong=[],bend=.08}={}){
   });
   return out;
 }
-// The beat the band plays to. A left hand alone is a fragile guide: its pattern changes from bar
-// to bar, and a tracker following it can slip from four notes a beat to three. The tune is
-// steadier: its main notes land on the big beats. So when the melody moves in steady
-// steps of a few pulses, those steps are tracked first, straight on the pianist's notes, and
-// each is split into the same number of even pulses, nudged toward the left hand's notes.
-// The chugs then speed up and slow down with the tune and can never lose count. Where there
-// is no such melody, the left hand is followed on its own.
-export function beatGrid(analysis){
+// The tempo the band plays to. The tune's main notes land on the big beats, so they are found
+// first (a left hand alone is a fragile guide: its pattern changes from bar to bar). A pianist
+// playing alone pushes and pulls every beat, by a few percent and sometimes by a fifth; a band
+// that copies that sounds like it cannot hold time. So the big beats are smoothed into a tempo
+// that follows the pianist's pace over several beats but not from one beat to the next, with
+// each passage (the bare intro, the band) getting its own. Everything the band plays, the lead
+// included, is moved onto that steadier time, and each big beat is split into even pulses.
+// Where there is no clear tune, the left hand's own pulse is used as played.
+export function steady(analysis){
   const {beat,melody}=analysis;
   const low=attacks(leftHand(analysis.accompaniment));
-  const fallback=()=>pulseTrack(attacks([...leftHand(analysis.accompaniment),...melody]),beat);
+  const own=()=>pulseTrack(attacks([...leftHand(analysis.accompaniment),...melody]),beat);
   const tune=attacks(melody);
-  const steps=tune.slice(1).map((t,i)=>t-tune[i]).filter(g=>g>=beat*2.5 && g<=beat*6);
-  if(steps.length<6)return fallback();
-  const big=median(steps),per=Math.round(big/beat);
-  if(per<2 || per>6)return fallback();
-  // The tune's big beats are few and clear, so they may bend with the pianist's rubato quickly.
+  const gaps=tune.slice(1).map((t,i)=>t-tune[i]).filter(g=>g>=beat*2.5 && g<=beat*6);
+  const big=gaps.length>=6?median(gaps):0,per=Math.round(big/beat);
+  if(!big || per<2 || per>6)return {analysis,track:own()};
   const anchors=pulseTrack(tune,big,{smooth:false,strong:low,bend:.15});
-  const out=[];
-  const runs=[...new Set(anchors.map(a=>a.run))];
-  for(const r of runs){
-    const run=anchors.filter(a=>a.run===r);
-    run.forEach((a,k)=>{
-      const next=run[k+1];
-      if(!next){out.push({time:a.time,count:k*per,run:r});return}
-      const step=(next.time-a.time)/per;
-      for(let j=0;j<per;j++){
-        let t=a.time+j*step;
-        if(j){
-          const hit=low.filter(x=>Math.abs(x-t)<step*.25).sort((x,y)=>Math.abs(x-t)-Math.abs(y-t))[0];
-          if(hit!==undefined)t=(t+hit)/2;
-        }
-        out.push({time:t,count:k*per+j,run:r});
-      }
-    });
+  // A passage boundary: where the texture changes between bare and busy.
+  const cuts=analysis.sections.filter((s,i)=>i && s.busy!==analysis.sections[i-1].busy).map(s=>s.start);
+  const groups=[];
+  for(const a of anchors){
+    const g=groups.at(-1);
+    if(g && g.run===a.run && !cuts.some(c=>g.times.at(-1)<c-.1 && a.time>=c-.1))g.times.push(a.time);
+    else groups.push({run:a.run,times:[a.time]});
   }
-  // The left hand's own pulse covers what the tune leaves out, such as a passage with no melody.
-  const covered=t=>runs.some(r=>{const run=anchors.filter(a=>a.run===r);return t>=run[0].time-beat*.5 && t<=run.at(-1).time+beat*.5});
-  const rest=fallback().filter(p=>!covered(p.time)).map(p=>({...p,run:p.run+runs.length}));
-  return [...out,...rest].sort((a,b)=>a.time-b.time);
+  const knots=[],track=[];
+  groups.forEach((g,r)=>{
+    const t=g.times,n=t.length,W=3;
+    const even=t.map((_,k)=>{
+      let sw=0,sx=0,sy=0,sxx=0,sxy=0;
+      for(let j=Math.max(0,k-W);j<=Math.min(n-1,k+W);j++){
+        const w=1-Math.abs(j-k)/(W+1),x=j-k;
+        sw+=w;sx+=w*x;sy+=w*t[j];sxx+=w*x*x;sxy+=w*x*t[j];
+      }
+      const slope=n>1?(sw*sxy-sx*sy)/(sw*sxx-sx*sx||1):0;
+      return (sy-slope*sx)/sw;
+    });
+    even.forEach((e,k)=>{
+      knots.push([t[k],e]);
+      const next=even[k+1];
+      if(next===undefined){track.push({time:e,count:k*per,run:r});return}
+      for(let j=0;j<per;j++)track.push({time:e+j*(next-e)/per,count:k*per+j,run:r});
+    });
+  });
+  knots.sort((x,y)=>x[0]-y[0]);
+  const warp=time=>{
+    if(!knots.length)return time;
+    if(time<=knots[0][0])return time+knots[0][1]-knots[0][0];
+    if(time>=knots.at(-1)[0])return time+knots.at(-1)[1]-knots.at(-1)[0];
+    let i=1;
+    while(knots[i][0]<time)i++;
+    const [a0,s0]=knots[i-1],[a1,s1]=knots[i];
+    return s0+(s1-s0)*(time-a0)/(a1-a0||1);
+  };
+  const move=n=>{const time=warp(n.time);return {...n,time,duration:Math.max(.03,warp(n.time+n.duration)-time)}};
+  const span=list=>list.map(c=>({...c,time:warp(c.time),end:warp(c.end)}));
+  const played={...analysis,melody:melody.map(move),accompaniment:analysis.accompaniment.map(move),
+    chords:span(analysis.chords),sections:analysis.sections.map(s=>({...s,start:warp(s.start),end:warp(s.end)}))};
+  // The left hand's pulse covers what the tune leaves out, such as a passage with no melody.
+  const covered=time=>groups.some(g=>time>=warp(g.times[0])-beat*.5 && time<=warp(g.times.at(-1))+beat*.5);
+  const rest=own().map(p=>({...p,time:warp(p.time),run:p.run+groups.length})).filter(p=>!covered(p.time));
+  return {analysis:played,track:[...track,...rest].sort((a,b)=>a.time-b.time),warp};
 }
+export const beatGrid=analysis=>steady(analysis).track;
 
 // Patterns over eight pulses, counted from the last chord change. Half time puts the snare
 // four pulses in: a backbeat if the pulse is a sixteenth, half time if it is an eighth, so it
