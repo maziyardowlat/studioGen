@@ -63,3 +63,42 @@ test('never discards a hit outside the bar or accepts an entirely silent score',
     assert.equal((await arrange(request(),env,async()=>provider({...score,bars:[grid]}))).status,502);
   }
 });
+
+import { performanceMap, applyFeel } from '../src/session-engine.js';
+const performanceFixture=()=>{
+  const samples=new Float32Array(1150).fill(.5);
+  samples.fill(0,400,800);
+  samples.fill(1,800);
+  return performanceMap({duration:11.5,sampleRate:100,getChannelData:()=>samples},
+    Array.from({length:13},(_,i)=>i),true,true);
+};
+test('beat measurements, rests and AI half-time phrasing survive one round trip',async()=>{
+  const performance=performanceFixture();
+  assert.deepEqual(performance.rows.map(r=>r.phase),['intro','pause','return']);
+  assert.deepEqual(performance.rows[2],{times:[8000,9000,10000,11000],volume:[100,100,100,100],rests:[1,1,0,0],phase:'return'});
+  let calls=0;
+  const variant={...bar,kick:'X.........x.....'};
+  const response=await arrange(request({...input,bars:3,performance:{...performance,audio:'private'}}),env,async(_,opts)=>{
+    calls++;
+    const sent=JSON.parse(opts.body);
+    assert.deepEqual(JSON.parse(sent.messages[1].content).performance,performance);
+    assert.equal(sent.response_format.json_schema.schema.properties.order.maxItems,3);
+    return provider({...score,bars:[bar,variant],order:[1,0,2]});
+  });
+  assert.equal(calls,1);
+  assert.equal(response.status,200);
+  const result=applyFeel(await response.json(),'half','',0,96);
+  assert.deepEqual(result.bars.map(b=>b.kick),[bar.kick,'.'.repeat(16),variant.kick]);
+  assert.equal(result.halfTime,true);
+});
+test('rejects bad measurements before spending and invalid pattern references after generation',async()=>{
+  const performance=performanceFixture();
+  const body={...input,performance,bars:3};
+  for(const order of [[1,2,1],[1,1],[0,0,0]]){
+    assert.equal((await arrange(request(body),env,async()=>provider({...score,order}))).status,502);
+  }
+  performance.rows[1].times[0]=100;
+  let calls=0;
+  assert.equal((await arrange(request(body),env,()=>calls++)).status,400);
+  assert.equal(calls,0);
+});

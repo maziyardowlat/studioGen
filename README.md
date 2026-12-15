@@ -211,7 +211,7 @@ For a second instance alongside an existing session, run `PORT=5175 npm run dev`
 
 Import a recording or choose Try demo. Check the tempo, first beat and repeating chords. Choose AI arranger, describe the feel and select a take. For example, try “Sparse half-time drums, syncopated octave bass, muted guitar on the offbeats and a fill every fourth bar.”
 
-Each click on Generate AI take makes a paid GPT-6 Luna request. OpenAI receives your prompt, chord symbols, tempo, bar count and take name. The browser synthesizes the returned score and mixes it with your recording locally. Up to eight bars of rhythm repeat against the full chord progression. Switching takes reuses saved scores until you change the inputs, load another recording or leave the page. Generating again replaces the selected take on success. Use Solo and Export mix to save individual parts.
+Each click on Generate AI take makes a paid GPT-6 Luna request. OpenAI receives your prompt, chord symbols, tempo, bar count, take name, feel, beat timestamps, relative loudness, drum rests and estimated energy changes. Audio and video stay local. The browser synthesizes the returned score and mixes it with your recording locally. Luna writes up to eight patterns and selects a pattern or silence for each bar. Half-time takes retain the generated phrasing. Energy changes are estimates, not verse or chorus labels. Switching takes reuses saved scores until you change the inputs, load another recording or leave the page. Generating again replaces the selected take on success. Use Solo and Export mix to save individual parts.
 
 Invite allowance is debited by a fixed US$0.01 per request, independent of actual token billing. Provider refusals at the HTTP level restore the allowance. Timeouts and invalid scores may still incur charges.
 
@@ -240,7 +240,32 @@ Optional title matching works only on the local development server. Configure AC
 Use a project with cover recognition for piano covers. Only the explicit lookup button
 sends a WAV excerpt of up to ten seconds to ACRCloud and may use a paid request.
 
-Smooth electric is the default Transcribe arrangement. It merges short repeated
+#### High gain · AI rig
+
+High gain is the default Transcribe arrangement: the piano becomes a metal-style cover with
+double-tracked rhythm guitars, a lead, a bass and drums. src/heavy.js splits the transcription
+into the melody and the left hand (dropping the octave ghosts Basic Pitch adds over held notes),
+estimates major and minor chords with a smoothed path, and cuts the piece into sections where
+the texture changes. Each section gets a rhythm part (sustain, chug, drive, gallop, tremolo), a
+lead part (melody, twin harmony in thirds, octave) and a drum pattern. The rhythm guitar and the
+drums pick where the pianist's left hand plays, so they follow rubato. The lead slides, hammers,
+bends and adds vibrato on held notes.
+
+src/amp.js renders it on the device: plucked strings with a moving pitch, a three-stage preamp
+run at four times the sample rate, a tone stack, a sagging power amp and a 4×12 cabinet, then
+ping-pong delay and reverb on the lead. Rendering runs in src/rig-worker.js when the browser
+allows a module worker. The drums use the Tone.js acoustic kit when it downloads, synthesized
+drums otherwise. Every knob, the tuning (Drop D or E standard) and each section's parts can be
+changed by hand. Tab shows the lead or the rhythm guitar in the chosen tuning.
+
+**Produce with AI** sends one paid request to /api/producer (server/producer.js, the same model
+as the Session Band arranger). It carries the title, tempo, key and, per section, the chords,
+melody range and left-hand activity: no audio and no notes. The model returns the amp, lead
+feel, levels, tuning and a part for every section through a strict JSON schema. The server
+needs OPENAI_API_KEY; a hosted copy also needs an invite code and charges US$0.01 of its
+allowance, refunded if OpenAI declines.
+
+Smooth electric merges short repeated
 detections and plays a main line with softer supporting notes. Clean samples
 downloads the FluidR3 GM electric guitar bank from gleitz.github.io on demand.
 Choose Local pickup for offline synthesis. Chorus and room affect both preview

@@ -1,5 +1,6 @@
 import {identify} from '../server/identify.js';
 import { arrange } from '../server/arrange.js';
+import { produce } from '../server/producer.js';
 import { createServer } from 'node:http';
 import { readFile, readdir } from 'node:fs/promises';
 import { resolve, extname, sep } from 'node:path';
@@ -31,7 +32,7 @@ const server = createServer(async (req, res) => {
     const url = new URL(req.url, 'http://' + host);
     if(url.pathname==='/api/identify') return await identify(req,res,process.env);
     if(url.pathname.startsWith('/api/')){
-      let body='';for await(const chunk of req){body+=chunk;if(body.length>4000){res.writeHead(413);res.end('Request too large');return;}}
+      let body='';for await(const chunk of req){body+=chunk;if(body.length>(url.pathname==='/api/arrange'?48000:url.pathname==='/api/producer'?12000:4000)){res.writeHead(413);res.end('Request too large');return;}}
       const request=new Request(url,{method:req.method,headers:req.headers,...(req.method==='POST'?{body}: {})});
       // The lab (lab.html) is local only. It paints nothing unless LAB_PAID=on is set in .env.
       if(url.pathname.startsWith('/api/lab/')){
@@ -39,7 +40,7 @@ const server = createServer(async (req, res) => {
         res.writeHead(response.status,Object.fromEntries(response.headers));res.end(Buffer.from(await response.arrayBuffer()));return;
       }
       // INVITE_CODES is optional here: set it in .env to try the invite-code flow on localhost.
-      const handler=url.pathname==='/api/arrange'?arrange:handleArtworkRequest;
+      const handler=url.pathname==='/api/arrange'?arrange:url.pathname==='/api/producer'?produce:handleArtworkRequest;
       const response=await handler(request,{OPENAI_API_KEY:process.env.OPENAI_API_KEY,INVITE_CODES:process.env.INVITE_CODES});
       res.writeHead(response.status,Object.fromEntries(response.headers));res.end(Buffer.from(await response.arrayBuffer()));return;
     }

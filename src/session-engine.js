@@ -154,12 +154,48 @@ export function groove(text, take) {
     level:/soft|gentle|quiet/i.test(text)?.58:/energetic|heavy/i.test(text)?1.2:.85 };
 }
 
-// Keep the original bar clock and chord windows. Only change the backing parts.
-export function applyFeel(pattern,mode,prompt,take,bpm) {
+// One row per bar. Beat times and relative RMS levels stay aligned with
+// the exact playback grid, including manual offsets and a partial last bar.
+export function performanceMap(audio,beats,halfTime,breaks) {
+  const data=audio.getChannelData(0),rate=audio.sampleRate;
+  const rms=beats.slice(1).map((end,i)=>{
+    const start=Math.floor(beats[i]*rate),stop=Math.min(data.length,Math.floor(end*rate));
+    let energy=0;
+    for(let j=start;j<stop;j++)energy+=data[j]**2;
+    return Math.sqrt(energy/Math.max(1,stop-start));
+  });
+  const peak=Math.max(...rms)||1;
+  const levels=rms.map(x=>Math.round(x/peak*100));
+  const drums=breaks?drumDynamics(beats,rms.map(x=>x<=peak*Math.sqrt(.003)),halfTime?2:0):null;
+  const rows=[];
+  let previous=0;
+  for(let i=0;i<levels.length;i+=4){
+    const volume=levels.slice(i,i+4),mean=volume.reduce((x,y)=>x+y,0)/volume.length;
+    let phase=mean<=5?'pause':!i?'intro':previous<=5?'return':
+      i+4>=levels.length?'end':mean-previous>=15?'lift':previous-mean>=15?'ease':'steady';
+    const times=beats.slice(i,i+volume.length).map(t=>Math.round(t*1000));
+    const rests=volume.map((v,j)=>drums?.[i+j]===0?1:0);
+    if(mean>5 && drums){
+      if(rests.some((v,j)=>!v && drums[i+j-1]===0))phase='return';
+      else if(rests.includes(1))phase='break';
+    }
+    rows.push({times,volume,rests,phase});
+    previous=mean;
+  }
+  return {halfTime,endMs:Math.round(audio.duration*1000),rows};
+}
+
+export function halfTimeFor(mode,prompt,bpm) {
   const gentle=/\b(passionfruit|soft|gentle|quiet|mellow|laid.back|relaxed|dreamy)\b/i.test(prompt);
   const automatic=/\bhalf[ -]?time\b/i.test(prompt) ||
     (gentle && bpm>=85 && !/\b(fast|energetic|driving|double[ -]?time|straight|full[ -]?time)\b/i.test(prompt));
-  if(mode!=='half' && !(mode==='auto' && automatic)) return pattern;
+  return mode==='half' || (mode==='auto' && automatic);
+}
+
+// Keep the original bar clock and chord windows. Only change the backing parts.
+export function applyFeel(pattern,mode,prompt,take,bpm) {
+  if(!halfTimeFor(mode,prompt,bpm)) return pattern;
+  if(pattern.composedHalfTime) return {...pattern,halfTime:true};
   const line=(step,hit)=>'.'.repeat(step)+hit+'.'.repeat(15-step);
   const rest='.'.repeat(16);
   const bars=(pattern.bars || Array(4).fill(null)).map((source,i)=>{
@@ -186,7 +222,7 @@ function playGrid(player, chord, grid, part, step, at, beat, halfTime) {
       if (hit==='.') continue;
       const velocity=halfTime ? (voice==='hat'?.16:voice==='snare'?.28:hit==='X'?.46:.25)
         : (hit==='X'?.85:.55)*(voice==='hat'?.62:1);
-      player.drum({voice,velocity},at);
+      player.drum({voice,velocity:halfTime && hit==='X' && voice!=='kick'?velocity*1.35:velocity},at);
     }
   } else if (part==='guitar') {
     const hit=grid.guitar[step];
@@ -203,9 +239,37 @@ function playGrid(player, chord, grid, part, step, at, beat, halfTime) {
   }
 }
 
+// Refine only the pickup. Keep the original grid for break detection so
+// correcting a single attack cannot trigger another tempo break.
+export function pickupGrid(audio,beats,dynamics) {
+  const grid=beats.slice(),rate=audio.sampleRate,data=audio.getChannelData(0);
+  const hop=Math.round(rate*.005);
+  for(let i=1;i<dynamics.length;i++){
+    if(dynamics[i-1]!==0 || !dynamics[i])continue;
+    for(let j=i;j<Math.min(i+4,dynamics.length) && dynamics[j];j++){
+      const center=Math.round(beats[j]*rate);
+      let best=0,target=center,total=0;
+      const history=[];
+      for(let k=-11;k<=10;k++){
+        const start=center+k*hop;
+        if(start<1 || start+hop>data.length)continue;
+        let energy=0;
+        for(let p=start;p<start+hop;p++)energy+=(data[p]-data[p-1])**2;
+        const level=Math.sqrt(energy/hop);
+        total+=level;
+        const rise=(level-.5*(history.at(-3)??level))*(1-.012*Math.abs(k));
+        if(k>=-9 && k<=9 && rise>best){best=rise;target=start;}
+        history.push(level);
+      }
+      if(best>Math.max(.0001,total/26))grid[j]=target/rate;
+    }
+  }
+  return grid;
+}
+
 // Look ahead for a sustained departure from the usual tempo. Require two
 // settled beats before re-entry so a single accent cannot restart the kit.
-export function drumDynamics(beats, quiet=[]) {
+export function drumDynamics(beats, quiet=[], holdBeats=0) {
   const spans=beats.slice(1).map((t,i)=>t-beats[i]);
   const typical=[...spans].sort((a,b)=>a-b)[Math.floor(spans.length/2)];
   const breaks=spans.map((span,i)=>{
@@ -214,12 +278,18 @@ export function drumDynamics(beats, quiet=[]) {
     return quiet[i] || Math.abs(ratio-1)>.09 ||
       (ratio>1.04 && neighbor>1.04) || (ratio<.94 && neighbor<.94);
   });
-  let resting=false, volume=1;
+  let resting=false, volume=1, settledCount=0;
   return spans.map((span,i)=>{
     if(breaks[i]) resting=true;
     if(resting) {
       const settled=t=>Math.abs(t/typical-1)<.035;
-      if(breaks[i] || breaks[i+1] || !settled(span) || !settled(spans[i+1])) return 0;
+      if(breaks[i] || breaks[i+1] || !settled(span) || !settled(spans[i+1])) {
+        settledCount=0;
+        return 0;
+      }
+      // In half-time, leave one more half-note for the piano pickup.
+      if(settledCount++ < holdBeats) return 0;
+      settledCount=0;
       resting=false;
       volume=.48;
     }
@@ -253,7 +323,17 @@ function stringSample(rate,note,bass,muted) {
   return pcm;
 }
 
-function sessionPlayer(ctx,part,banks) {
+export function chorusTone(prompt) {
+  return /\b(chorus|passionfruit|justice der)\b/i.test(prompt) && !/\b(no chorus|dry guitar|muted guitar|palm.muted)\b/i.test(prompt);
+}
+
+function sessionPlayer(ctx,part,banks,cues,chorus) {
+  function cue(at,note,voice){
+    if(!cues)return;
+    const event={at,note};
+    (cues.all??=[]).push(event);
+    if(voice)(cues[voice]??=[]).push(event);
+  }
   const rate=ctx.sampleRate, cache=new Map();
   const input=ctx.createGain();
   if(part!=='bass' && banks[part]) {
@@ -267,7 +347,7 @@ function sessionPlayer(ctx,part,banks) {
   }
   if(part==='guitar') {
     const cab=ctx.createBiquadFilter();
-    cab.type='lowpass'; cab.frequency.value=2650; cab.Q.value=.5;
+    cab.type='lowpass'; cab.frequency.value=chorus?2150:2650; cab.Q.value=.5;
     input.connect(cab); cab.connect(ctx.destination);
     // Two shallow, out-of-phase modulated delays for a stereo chorus.
     const stereo=ctx.createChannelMerger(2);
@@ -275,8 +355,9 @@ function sessionPlayer(ctx,part,banks) {
     for(let side=0;side<2;side++) {
       const delay=ctx.createDelay(.1), depth=ctx.createGain(), wet=ctx.createGain();
       const lfo=ctx.createOscillator();
-      delay.delayTime.value=.016+.006*side; depth.gain.value=side?.0017:-.0017;
-      lfo.frequency.value=.68; wet.gain.value=.28;
+      delay.delayTime.value=(chorus?.021:.016)+.006*side;
+      depth.gain.value=(side?1:-1)*(chorus?.0034:.0017);
+      lfo.frequency.value=chorus?.37:.68; wet.gain.value=chorus?.55:.28;
       lfo.connect(depth).connect(delay.delayTime); lfo.start();
       cab.connect(delay).connect(wet).connect(stereo,0,side);
     }
@@ -304,11 +385,13 @@ function sessionPlayer(ctx,part,banks) {
     const hit=player.drum.bind(player);
     player.drum=({voice,velocity},at)=>{
       if(!player.dynamics) return;
+      const delay=voice==='snare'?(banks.drums?.007:.009):!banks.drums && voice==='hat'?.003:0;
+      cue(at+delay,null,voice==='stick'?'snare':voice);
       const accent=voice==='hat'?.48:voice==='snare'?.58:voice==='stick'?.35:.87;
       if(banks.drums) {
         const source=ctx.createBufferSource(), gain=ctx.createGain();
         source.buffer=banks.drums[voice==='stick'?'snare':voice];
-        const start=at+(voice==='snare'?.007:0);
+        const start=at+delay;
         source.playbackRate.value=(voice==='stick'?1.23:1)*(.988+.024*random());
         const length=voice==='stick'?.095:voice==='hat'?.14:.5;
         gain.gain.setValueAtTime(velocity*accent*player.dynamics*(.83+.14*random()),start);
@@ -317,7 +400,7 @@ function sessionPlayer(ctx,part,banks) {
         source.start(start); source.stop(start+length);
         return;
       }
-      hit({voice,velocity:velocity*accent*player.dynamics*(.93+.1*random())},at+(voice==='snare'?.009:voice==='hat'?.003:0));
+      hit({voice,velocity:velocity*accent*player.dynamics*(.93+.1*random())},at+delay);
     };
   }
   // Damp the previous string on a repeated pitch. The bass plays one
@@ -337,8 +420,8 @@ function sessionPlayer(ctx,part,banks) {
     const end=at+Math.min(duration,source.buffer.duration/source.playbackRate.value);
     source.detune.setValueAtTime(4+random()*3,at);
     source.detune.setTargetAtTime(random()*3-1.5,at,.023);
-    gain.gain.setValueAtTime(0,at).linearRampToValueAtTime(volume,at+(sample?.002:.008))
-      .setValueAtTime(volume,Math.max(at+.008,end-.055)).linearRampToValueAtTime(0,end);
+    gain.gain.setValueAtTime(0,at).linearRampToValueAtTime(volume,at+(chorus?.021:sample?.002:.008))
+      .setValueAtTime(volume,Math.max(at+(chorus?.021:.008),end-(chorus?.26:.055))).linearRampToValueAtTime(0,end);
     const string=part==='bass'?'bass':note;
     const prior=ringing.get(string);
     if(prior && prior.end>at) {
@@ -353,27 +436,29 @@ function sessionPlayer(ctx,part,banks) {
   }
   player.bass=(note,at,length,volume,octave=false)=>{
     while(!octave && note>44) note-=12;
+    cue(at,note);
     pluckNote(note,at,Math.max(.06,length),volume*1.22);
   };
   let up=false, previousStrum=-1;
   player.guitar=({notes,voice,duration,velocity},at)=>{
-    const muted=voice==='mute';
+    cue(at,notes[0]);
+    const muted=!chorus && voice==='mute';
     if(at-previousStrum>.85) up=false;
     previousStrum=at;
     const strings=notes.length>3?notes.slice(up?2:1,5):notes.slice();
     if(up) strings.reverse();
-    strings.forEach((note,i)=>pluckNote(note,at+i*.008,muted?.23:duration+.09,
-      velocity*(up?.16:.195)*(.9+.15*random()),muted));
+    strings.forEach((note,i)=>pluckNote(note,at+i*(chorus?.013:.008),chorus?Math.max(1.18,duration+.28):muted?.23:duration+.09,
+      velocity*(chorus?.135:up?.16:.195)*(.9+.15*random()),muted));
     up=!up;
   };
   return player;
 }
 
-export async function render(part, audio, {bpm,start,chords,pattern,beats,drumMs=0,breaks=true,banks={}}) {
+export async function render(part, audio, {bpm,start,chords,pattern,beats,drumMs=0,breaks=true,banks={},cues,chorus=false,follow=true}) {
   const ctx=new OfflineAudioContext(part==='guitar'?2:1,audio.length,audio.sampleRate);
-  const player=sessionPlayer(ctx,part,banks);
+  const player=sessionPlayer(ctx,part,banks,cues,chorus && part==='guitar');
   let dynamics;
-  if(part==='drums' && breaks && beats) {
+  if(breaks && beats && (part==='drums' || follow)) {
     const data=audio.getChannelData(0);
     const energy=beats.slice(1).map((end,i)=>{
       const first=Math.floor(beats[i]*audio.sampleRate),last=Math.min(data.length,Math.floor(end*audio.sampleRate));
@@ -382,8 +467,9 @@ export async function render(part, audio, {bpm,start,chords,pattern,beats,drumMs
       return sum/Math.max(1,last-first);
     });
     const peak=Math.max(...energy);
-    dynamics=drumDynamics(beats,energy.map(e=>e<=peak*.003));
+    dynamics=drumDynamics(beats,energy.map(e=>e<=peak*.003),pattern.halfTime?2:0);
   }
+  if(follow && dynamics) beats=pickupGrid(audio,beats,dynamics);
   const {style,kick,strum,mute,level}=pattern;
   for (let bar=0; (beats ? bar*4<beats.length-1 : start+bar*240/bpm<audio.duration); bar++) {
     const chord=chords[bar%chords.length];
@@ -415,6 +501,7 @@ export async function render(part, audio, {bpm,start,chords,pattern,beats,drumMs
       }
     }
   }
+  cues?.all?.sort((a,b)=>a.at-b.at);
   return ctx.startRendering();
 }
 

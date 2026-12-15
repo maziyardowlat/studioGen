@@ -19,6 +19,25 @@ section+section{margin-top:16px}
 nav a{font:14px system-ui;letter-spacing:0}
 #drop{border:1px dashed #69745c}
 #drop.over{border-color:var(--lime)}
+#rig{border-top:1px solid #353932;margin-top:8px;padding-top:14px}
+#rig[hidden],#clean[hidden],#invite-row[hidden]{display:none}
+.knobs{display:grid;grid-template-columns:repeat(auto-fill,minmax(118px,1fr));gap:4px 14px;margin-bottom:12px}
+.knobs label output{color:var(--lime);font:12px monospace}
+.knobs input[type=range]{display:block;width:100%}
+.knobs .follow{margin:0;align-self:end;padding-bottom:6px}
+#rig h3{font:12px monospace;letter-spacing:2px;text-transform:uppercase;color:#9aa293;margin:4px 0 8px}
+#plan{display:grid;gap:6px;margin-bottom:12px}
+#plan .part{display:grid;grid-template-columns:minmax(140px,1.3fr) repeat(4,minmax(86px,1fr));gap:8px;align-items:center;padding:6px 10px;border:1px solid #323831;border-radius:10px}
+#plan .part.current{border-color:var(--lime)}
+#plan .part select{margin:0;padding:6px 8px;font-size:13px}
+#plan .part small{font:12px system-ui;letter-spacing:0;color:#b0b6ab}
+#plan .part b{display:block;font:12px monospace;color:var(--lime)}
+#producer{background:#141815;border:1px solid #3d4a2c;border-radius:14px;padding:14px;margin:6px 0 14px}
+#producer textarea{min-height:58px;resize:vertical}
+#producer .row{justify-content:flex-start}
+#take-name{font:20px Georgia;color:#f6f5ed;display:block}
+#take-notes{margin:4px 0 0}
+@media(max-width:620px){#plan .part{grid-template-columns:1fr 1fr}}
 </style></head>
 <body><main>
 <header><a href="/">formant<span>.</span></a><nav><a href="/session.html">Session Band ↗</a></nav></header>
@@ -39,12 +58,12 @@ nav a{font:14px system-ui;letter-spacing:0}
 </section>
 <section id="editor" hidden>
 <div class="row">
-<label>Arrangement<select id="style"><option value="Smooth">Smooth electric</option><option>Fingerstyle</option><option>Faithful</option><option>Melody</option><option>Rhythm</option></select></label>
+<label>Arrangement<select id="style"><option value="Heavy" selected>High gain · AI rig</option><option value="Smooth">Smooth electric</option><option>Fingerstyle</option><option>Faithful</option><option>Melody</option><option>Rhythm</option></select></label>
 <label>Reach<select id="reach"><option>Standard</option><option>Easy</option></select></label>
 <label>Capo<select id="capo"><option value="0">None</option></select></label>
 <label>Listen to<select id="mix"><option>Guitar</option><option>Original</option><option>Both</option></select></label>
 </div>
-<div class="row">
+<div class="row" id="clean">
 <label>Electric guitar<select id="voice"><option>Clean samples</option><option>Local pickup</option></select></label>
 <label>Chorus · <output id="depth">48%</output><input style="display:block;width:100%" id="chorus" type="range" min="0" max="85" value="48"></label>
 <label>Room · <output id="space">18%</output><input style="display:block;width:100%" id="room" type="range" min="0" max="45" value="18"></label>
@@ -54,5 +73,44 @@ nav a{font:14px system-ui;letter-spacing:0}
 <div class="neck"><div id="keys">e<br>B<br>G<br>D<br>A<br>E</div><div id="strip" aria-label="Tab positions"></div></div>
 <p id="info"></p><p><span id="suggestion"></span> <output id="tone"></output></p>
 <div class="row"><button id="tab">Tab ↓</button><button id="midi">MIDI ↓</button><button id="wav">Guitar WAV ↓</button></div>
+<div id="rig" hidden>
+<div id="producer">
+<h3>AI producer</h3>
+<label>Describe the cover<textarea id="ask" maxlength="400" placeholder="Epic metal cover. Tight Drop D chugs, a soaring lead with wide vibrato, twin harmonies for the last chorus."></textarea></label>
+<label id="invite-row" hidden>Invite code · US$0.01 allowance per request<input id="invite" type="password" autocomplete="off"></label>
+<div class="row"><button id="produce" class="primary" style="width:auto;margin:0">Produce with AI · paid request</button><small id="ai-state">Checking the producer…</small></div>
+<p>Sends the title, tempo, key and each section's chords and melody range to OpenAI. No audio leaves this device. The rig below plays without AI too.</p>
+<output id="take"><span id="take-name"></span><p id="take-notes"></p></output>
+</div>
+<h3>Amp</h3>
+<div class="knobs">
+<label>Gain · <output data-for="gain"></output><input type="range" id="gain" min="0" max="10" step="1"></label>
+<label>Bass · <output data-for="bass"></output><input type="range" id="bass" min="0" max="10" step="1"></label>
+<label>Mid · <output data-for="mid"></output><input type="range" id="mid" min="0" max="10" step="1"></label>
+<label>Treble · <output data-for="treble"></output><input type="range" id="treble" min="0" max="10" step="1"></label>
+<label>Presence · <output data-for="presence"></output><input type="range" id="presence" min="0" max="10" step="1"></label>
+<label class="follow"><input type="checkbox" id="boost">Boost</label>
+<label class="follow"><input type="checkbox" id="tight">Tight lows</label>
+</div>
+<h3>Lead feel and mix</h3>
+<div class="knobs">
+<label>Vibrato · <output data-for="vibrato"></output><input type="range" id="vibrato" min="0" max="10" step="1"></label>
+<label>Slides · <output data-for="slides"></output><input type="range" id="slides" min="0" max="10" step="1"></label>
+<label>Bends · <output data-for="bends"></output><input type="range" id="bends" min="0" max="10" step="1"></label>
+<label>Delay · <output data-for="delay"></output><input type="range" id="delay" min="0" max="10" step="1"></label>
+<label>Reverb · <output data-for="reverb"></output><input type="range" id="reverb" min="0" max="10" step="1"></label>
+<label>Rhythm · <output data-for="rhythm"></output><input type="range" id="rhythm" min="0" max="10" step="1"></label>
+<label>Lead · <output data-for="lead"></output><input type="range" id="lead" min="0" max="10" step="1"></label>
+<label>Bass gtr · <output data-for="bassLevel"></output><input type="range" id="bassLevel" min="0" max="10" step="1"></label>
+<label>Drums · <output data-for="drumLevel"></output><input type="range" id="drumLevel" min="0" max="10" step="1"></label>
+</div>
+<div class="row">
+<label>Tuning<select id="tuning"><option>Drop D</option><option>E standard</option></select></label>
+<label>Tab shows<select id="part"><option>Lead</option><option>Rhythm</option></select></label>
+<button id="auto">Reset to automatic</button>
+</div>
+<h3>Sections</h3>
+<div id="plan"></div>
+</div>
 </section>
 </main><script type="module" src="/src/transcribe.js"></script></body></html>

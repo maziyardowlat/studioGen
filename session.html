@@ -2,11 +2,19 @@
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Session Band · Formant</title><link rel="stylesheet" href="/src/session.css"></head>
 <body><main>
-<header><a href="/">formant<span>.</span></a><a href="/transcribe.html"><small>TRANSCRIBE ↗</small></a></header>
+<header><a href="/">formant<span>.</span></a><button id="record-demo" aria-pressed="false" aria-describedby="record-hint">Record demo</button><a href="/transcribe.html"><small>TRANSCRIBE ↗</small></a></header>
+<div class="demo-info"><span id="record-hint" role="status">Choose this tab to record the page and session audio. No microphone.</span> <a id="demo-download" hidden></a></div>
 <h1>Session Band<span>.</span></h1>
 <p>Upload a recording. We’ll find the beat and chords. You choose the sound.</p>
 <section>
 <div class="row"><strong id="name">Your recording</strong><button id="demo">Try demo</button><label class="button">Import audio or video<input id="file" type="file" accept="audio/*,video/*,.mov,.m4a" hidden></label></div>
+<button id="band-view" aria-expanded="false" aria-controls="stage">Band view</button>
+<div id="stage" hidden>
+<div class="camera"><video id="band-video" muted playsinline hidden></video>
+<div id="video-message" role="status"></div>
+<div class="camera-tools"><button id="pick-video">Add video</button><input id="side-video" type="file" accept="video/*,.mov" hidden><button id="remove-video" aria-label="Remove video">×</button></div></div>
+<p>Click a musician to turn their animation on or off. Generate backing tracks to see them play. Video plays muted from the start of your recording.</p>
+</div>
 <canvas width="1800" height="160" id="wave"></canvas>
 <div class="row"><button id="play" disabled>Play</button><input type="range" id="seek" aria-label="Position" value="0" step=".01" disabled><output id="clock">0:00</output></div>
 <p id="status" role="status">Try WAV, MP3, M4A or a browser-compatible video. Up to 5 minutes.</p>
@@ -26,11 +34,11 @@
 <section><h2>01 &nbsp; Arrangement</h2>
 <label>Composer<select id="composer"><option value="local">Local presets</option><option value="ai">AI arranger · OpenAI</option></select></label>
 <div id="ai-info" hidden>
-<p>OpenAI receives the prompt, tempo, chords, bar count and take. Audio stays here. Each new arrangement uses one paid API request. Switching to a saved take is free.</p>
+<p>OpenAI receives the prompt, tempo, chords, take, feel and a beat map with timing, loudness, drum rests and estimated transitions. Audio and video stay here. Each new arrangement uses one paid API request. Switching to a saved take is free.</p>
 <label id="invite-row" hidden>Invite code · US$0.01 allowance per request<input id="invite" type="password" autocomplete="off"></label>
 <p id="availability" role="status"></p>
 </div>
-<label>Describe the groove<textarea id="prompt" maxlength="600"  rows="2">Passionfruit, soft tropical drums and muted guitar</textarea></label>
+<label>Describe the groove<textarea id="prompt" maxlength="600"  rows="6">Passionfruit — Justice Der YouTube cover reference. Keep my piano up front. Warm clean electric guitar with wide, slow stereo chorus. Let soft chord voicings ring into the gaps, one or two per bar. Use sustained ringing strokes (r) only, with no staccato chops. Deep, smooth fingerstyle bass. Sparse half-time kick, soft snare on beat 3 and delicate hats. Leave space through slowdowns and come back gently with the piano.</textarea></label>
 <p id="preset-help">Local presets respond to tropical, rock, funk, dreamy, soft, muted and energetic. Use the mixer to choose instruments.</p>
 <details id="advanced"><summary>Advanced settings</summary>
 <p id="key">Key estimate available after import.</p>

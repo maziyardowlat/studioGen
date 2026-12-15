@@ -1,0 +1,252 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {split,analyze,autoPlan,normalizePlan,perform,articulate,harmonize,pulseTrack,onBeats,tabNotes,rhythmTab,TUNINGS,RHYTHMS,LEADS,DRUMS} from '../src/heavy.js';
+import {renderRig,leadTrack,rhythmTrack,amp,gate,RATE} from '../src/amp.js';
+import {arrange} from '../src/transcription.js';
+
+const note=(time,pitch,duration=.4,level=.6)=>({time,pitch,duration,level});
+// A slow D minor piece: a bare melody, then a left-hand arpeggio in eighths under it,
+// with the chord moving Dm → C → B♭ → A every two seconds.
+function piece(){
+  const notes=[];
+  [74,77,74,79,77,74,81,79].forEach((p,i)=>notes.push(note(i*.5,p,.45,.65)));
+  const roots=[[38,45,50,53],[36,43,48,52],[34,41,46,50],[33,40,45,49]];
+  for(let bar=0;bar<8;bar++){
+    const shape=roots[Math.floor(bar/2)%4];
+    for(let k=0;k<8;k++)notes.push(note(4+bar*2+k*.25,shape[[0,1,2,1,3,1,2,1][k]],.24,.45));
+    notes.push(note(4+bar*2,[62,65,67,69][bar%4],.9,.7));
+  }
+  return notes;
+}
+
+test('octave ghosts over a held melody note are dropped, a louder melody over its octave is kept',()=>{
+  const {melody,accompaniment}=split([note(0,74,1,.6),note(0,86,.9,.5),note(1,65,.5,.65),note(1,53,.9,.6)]);
+  assert.deepEqual(melody.map(n=>n.pitch),[74,65]);
+  assert.ok(!accompaniment.some(n=>n.pitch===86));
+  assert.ok(accompaniment.some(n=>n.pitch===53));
+});
+test('a right hand doubling the bass is kept, and a ghost never comes before its note',()=>{
+  // F3 and F4 struck together, nearly as loud: the pianist's two hands, not an overtone.
+  const doubled=split([note(0,53,.9,.56),note(0,65,.5,.5)]);
+  assert.deepEqual(doubled.melody.map(n=>n.pitch),[65]);
+  // D4 struck just before D2: an overtone cannot sound before its note.
+  const early=split([note(0,62,.3,.41),note(.05,38,.9,.45)]);
+  assert.deepEqual(early.melody.map(n=>n.pitch),[62]);
+  // A twelfth above a loud bass note and much quieter is still an overtone.
+  const ghost=split([note(0,74,1,.7),note(0,50,.9,.8),note(0,69,.3,.4)]);
+  assert.deepEqual(ghost.melody.map(n=>n.pitch),[74]);
+});
+test('repeated detections of one held melody note become one note',()=>{
+  const {melody}=split([note(0,74,.09,.6),note(.1,74,1,.6)]);
+  assert.equal(melody.length,1);
+  assert.ok(Math.abs(melody[0].duration-1.1)<1e-9);
+});
+test('analysis finds the pulse, the chords, a bare intro and the busy sections',()=>{
+  const a=analyze(piece(),20);
+  assert.ok(Math.abs(a.beat-.25)<.02,'pulse '+a.beat);
+  const names=a.chords.filter(c=>c.time>=4).map(c=>c.name);
+  for(const chord of ['Dm','C','B♭'])assert.ok(names.includes(chord),names.join(' '));
+  assert.equal(a.sections[0].busy,false);
+  assert.ok(a.sections.slice(1).every(s=>s.busy));
+  assert.ok(Math.abs(a.sections[1].start-4)<.05);
+  assert.equal(a.tuning,'Drop D');
+  for(let i=1;i<a.sections.length;i++)assert.equal(a.sections[i].start,a.sections[i-1].end);
+});
+test('the automatic plan builds up and uses only known parts',()=>{
+  const a=analyze(piece(),20),plan=autoPlan(a);
+  assert.equal(plan.length,a.sections.length);
+  assert.equal(plan[0].drums,'off');
+  // The piece opens with the melody alone, so the lead plays it alone.
+  assert.equal(plan[0].rhythm,'rest');
+  assert.equal(plan[0].lead,'melody');
+  // A couple of faint, clipped misreads in the bass do not count as a left hand.
+  const stray=autoPlan(analyze([...piece(),note(1.1,55,.15,.38),note(2.6,46,.1,.35)],20));
+  assert.equal(stray[0].rhythm,'rest');
+  for(const p of plan){
+    assert.ok(RHYTHMS.includes(p.rhythm) && LEADS.includes(p.lead) && DRUMS.includes(p.drums));
+    assert.ok(p.intensity>=1 && p.intensity<=5);
+  }
+  assert.ok(plan.at(-1).intensity>=plan[1].intensity);
+});
+test('an AI plan is clamped and unknown parts fall back to the automatic choice',()=>{
+  const auto=[{rhythm:'chug',lead:'melody',drums:'halftime',intensity:3},{rhythm:'drive',lead:'melody',drums:'halftime',intensity:4}];
+  const plan=normalizePlan([{rhythm:'djent',lead:'octave',drums:'blast',intensity:9}],auto);
+  assert.deepEqual(plan,[{rhythm:'chug',lead:'octave',drums:'blast',intensity:5},auto[1]]);
+});
+test('rhythm plays power chords on the chord root in the low register of the tuning',()=>{
+  const a=analyze(piece(),20);
+  const plan=a.sections.map(s=>({rhythm:s.busy?'chug':'rest',lead:'melody',drums:'off',intensity:4}));
+  for(const tuning of Object.keys(TUNINGS)){
+    const {rhythm,bass}=perform(a,plan,{tuning});
+    assert.ok(rhythm.length>=50);
+    const low=TUNINGS[tuning][0];
+    for(const r of rhythm){
+      assert.ok(r.pitches[0]>=low && r.pitches[0]<low+12);
+      assert.equal(r.pitches[1]-r.pitches[0],7);
+      assert.ok(r.duration>0);
+    }
+    // Four seconds into the busy part the chord is C.
+    const at=rhythm.find(r=>r.time>=8.2 && r.time<9);
+    assert.equal(at.pitches[0]%12,0);
+    assert.ok(bass.every(b=>b.pitch<low));
+  }
+});
+test('the busier rhythm modes subdivide and silence stays silent',()=>{
+  const a=analyze(piece(),20);
+  const count=rhythm=>perform(a,a.sections.map(()=>({rhythm,lead:'rest',drums:'off',intensity:3}))).rhythm.length;
+  assert.equal(count('rest'),0);
+  assert.ok(count('drive')>count('chug'));
+  assert.ok(count('tremolo')>count('drive'));
+  const quiet=perform(a,a.sections.map(()=>({rhythm:'rest',lead:'rest',drums:'off',intensity:3})));
+  assert.deepEqual([quiet.lead.length,quiet.harmony.length,quiet.drums.length,quiet.bass.length],[0,0,0,0]);
+});
+test('legato steps, slides and bends glide from the previous note instead of re-picking',()=>{
+  const line=[note(0,64,.5),note(.5,66,.6),note(1.1,71,.4),note(1.5,72,.9)];
+  const e=articulate(line,{vibrato:10,slides:10,bends:10});
+  assert.equal(e[0].attack,'pick');
+  assert.ok(['legato','bend'].includes(e[1].attack));
+  assert.equal(e[2].attack,'slide');
+  assert.ok(e.every((x,i)=>!line[i+1] || Math.abs(x.time+x.duration-line[i+1].time)<1e-9));
+  assert.ok(e[3].vibrato>0);
+  assert.ok(articulate(line,{vibrato:0}).every(x=>x.vibrato===0));
+});
+test('twin harmony stays in the key',()=>{
+  const dMinor=[5,7,9,10,0,2,4];
+  assert.equal(harmonize(62,dMinor),65);
+  assert.equal(harmonize(65,dMinor),69);
+  assert.equal(harmonize(69,dMinor),72);
+  for(let p=60;p<84;p++)if(dMinor.includes(p%12))assert.ok(dMinor.includes(harmonize(p,dMinor)%12));
+});
+test('the pulse follows a pianist who slows down',()=>{
+  const times=[];
+  for(let t=0,step=.25;t<8;t+=step,step*=1.03)times.push(t);
+  const beats=pulseTrack(times,.25);
+  assert.equal(beats.length,times.length);
+  beats.forEach((b,k)=>assert.ok(Math.abs(b.time-times[k])<.012,'beat '+k+' is '+(b.time-times[k])+' s off'));
+});
+test('the pulse irons out onset jitter and ignores stray inner notes',()=>{
+  // Uncorrelated jitter of up to ±30 ms, like Basic Pitch's onset error.
+  const noise=k=>{const x=Math.sin(k*12.9898)*43758.5453;return (x-Math.floor(x)-.5)*.06};
+  const times=[];
+  for(let k=0;k<48;k++){
+    times.push(1+k*.25+noise(k));
+    if(k%5===2)times.push(1+k*.25+.11);
+  }
+  times.sort((a,b)=>a-b);
+  const beats=pulseTrack(times,.25);
+  assert.equal(beats.length,48);
+  beats.forEach((b,k)=>{
+    assert.equal(b.count,k);
+    assert.ok(Math.abs(b.time-(1+k*.25))<.025,'beat '+k+' off by '+(b.time-(1+k*.25)));
+  });
+});
+test('a fast run in the left hand does not flip the pulse to double time',()=>{
+  const times=[];
+  for(let k=0;k<16;k++)times.push(k*.25);
+  for(let k=0;k<8;k++)times.push(4+k*.125);
+  for(let k=0;k<16;k++)times.push(5+k*.25);
+  const beats=pulseTrack(times.sort((a,b)=>a-b),.25);
+  const gaps=beats.slice(1).map((b,k)=>b.time-beats[k].time);
+  assert.ok(gaps.every(g=>g>.2 && g<.3),gaps.map(g=>g.toFixed(3)).join(' '));
+});
+test('rhythm guitar, bass and drums share the same beats',()=>{
+  const a=analyze(piece(),20);
+  const {rhythm,bass,drums}=perform(a,a.sections.map(s=>({rhythm:'chug',lead:'rest',drums:s.busy?'double':'off',intensity:4})));
+  const beats=bass.map(b=>b.time);
+  for(const d of drums)assert.ok(beats.some(t=>Math.abs(t-d.time)<1e-9),'drum at '+d.time);
+  for(const r of rhythm)assert.ok(beats.some(t=>Math.abs(t-r.time)<1e-9));
+  const gaps=beats.slice(1).map((t,i)=>t-beats[i]).filter(g=>g<1);
+  assert.ok(gaps.every(g=>g>.2),gaps.join(' '));
+});
+test('a chord change heard just after a beat is played on that beat',()=>{
+  const beats=[0,.5,1,1.5,2,2.5,3];
+  const moved=onBeats([{time:0,end:2.012,root:2,name:'Dm'},{time:2.012,end:3.5,root:0,name:'C'}],beats,.5);
+  assert.deepEqual(moved.map(c=>c.time),[0,2]);
+  assert.equal(moved[0].end,2);
+});
+test('palm-muted chugs stop before the next stroke, even through high gain',()=>{
+  const rate=RATE,length=rate*3;
+  const events=[];
+  for(let t=.5;t<2.5;t+=.25)events.push({time:t,duration:.25,pitches:[38,45],mute:.85,up:false,level:.8});
+  const di=rhythmTrack(events,length,rate,0);
+  const out=gate(amp(di,rate,{gain:8,bass:6,mid:4,treble:6,presence:6,boost:true,tight:true}),di,rate,{threshold:-30,release:.012});
+  const rms=(a,b)=>{let s=0;for(let i=Math.round(a*rate);i<Math.round(b*rate);i++)s+=out[i]**2;return Math.sqrt(s/((b-a)*rate))};
+  for(let t=1;t<2.25;t+=.25){
+    const hit=rms(t,t+.03),before=rms(t-.035,t-.005);
+    assert.ok(before<hit*.15,'at '+t+': '+before.toFixed(4)+' before vs '+hit.toFixed(4)+' on the stroke');
+  }
+});
+test('drum patterns put the snare four pulses after each chord change',()=>{
+  const a=analyze(piece(),20);
+  const {drums}=perform(a,a.sections.map(s=>({rhythm:'chug',lead:'rest',drums:s.busy?'halftime':'off',intensity:4})));
+  const snares=drums.filter(d=>d.voice==='snare').map(d=>d.time);
+  assert.ok(snares.length>=6);
+  assert.ok(snares.some(t=>Math.abs(t-5)<.01),snares.join(' '));
+  assert.ok(drums.every(d=>d.time>=4-.05));
+});
+test('lead and rhythm tab fit the chosen tuning',()=>{
+  const a=analyze(piece(),20);
+  const show=perform(a,autoPlan(a),{tuning:'Drop D'});
+  for(const part of ['Lead','Rhythm']){
+    const groups=arrange(tabNotes(show,part),'Faithful',0,false,TUNINGS['Drop D']);
+    assert.ok(groups.length);
+    for(const n of groups.flat())assert.equal(n.pitch,TUNINGS['Drop D'][n.string]+n.fret);
+  }
+});
+
+test('the rig renders a bounded, stereo, repeatable mix',()=>{
+  const a=analyze(piece(),20),show=perform(a,autoPlan(a));
+  const [left,right]=renderRig(show,20);
+  assert.equal(left.length,20*RATE);
+  let peak=0,diff=0;
+  for(let i=0;i<left.length;i++){
+    assert.ok(Number.isFinite(left[i]) && Number.isFinite(right[i]));
+    peak=Math.max(peak,Math.abs(left[i]),Math.abs(right[i]));
+    diff=Math.max(diff,Math.abs(left[i]-right[i]));
+  }
+  assert.ok(peak>.5 && peak<=.95);
+  assert.ok(diff>.05,'double-tracked rhythm should differ between sides');
+  const [again]=renderRig(show,20);
+  assert.deepEqual(again.slice(200000,200100),left.slice(200000,200100));
+  // The last samples fade out instead of stopping on a ringing chord.
+  assert.ok(Math.abs(left.at(-1))<1e-6);
+});
+test('nothing to play renders silence, not a normalized noise floor',()=>{
+  const [left,right]=renderRig({rhythm:[],bass:[],drums:[],lead:[],harmony:[],beat:.5},2);
+  assert.ok(left.every(x=>x===0) && right.every(x=>x===0));
+});
+test('the lead string is silent between phrases and sounds the right pitch',()=>{
+  const out=leadTrack([{time:.1,duration:.8,pitch:69,level:.8,attack:'pick',glide:0,vibrato:0}],RATE*2,RATE);
+  let late=0;
+  for(let i=Math.round(1.3*RATE);i<out.length;i++)late=Math.max(late,Math.abs(out[i]));
+  assert.ok(late<1e-4,'tail '+late);
+  // A4: the period is 100 samples, and the fundamental is stronger than the octave above it.
+  const part=out.slice(Math.round(.3*RATE),Math.round(.7*RATE));
+  const power=hz=>{let re=0,im=0;part.forEach((x,i)=>{re+=x*Math.cos(2*Math.PI*hz*i/RATE);im+=x*Math.sin(2*Math.PI*hz*i/RATE)});return Math.hypot(re,im)};
+  let best=0,lag=0;
+  for(let l=40;l<300;l++){let s=0;for(let i=0;i+l<part.length;i++)s+=part[i]*part[i+l];if(s>best){best=s;lag=l}}
+  assert.ok(Math.abs(RATE/lag-440)<6,'pitch '+RATE/lag);
+  assert.ok(power(440)>power(880),'thin fundamental');
+});
+test('more gain compresses: quiet picking comes out nearly as loud as hard picking',()=>{
+  const tone=level=>Float32Array.from({length:RATE},(_,i)=>level*Math.sin(2*Math.PI*110*i/RATE));
+  const rms=data=>Math.sqrt(data.slice(RATE/2).reduce((s,x)=>s+x*x,0)/(RATE/2));
+  const ratio=gain=>rms(amp(tone(.5),RATE,{gain,bass:5,mid:5,treble:5,presence:5,boost:true,tight:true}))/
+    rms(amp(tone(.05),RATE,{gain,bass:5,mid:5,treble:5,presence:5,boost:true,tight:true}));
+  assert.ok(ratio(9)<ratio(1));
+  assert.ok(ratio(9)<2,'high gain ratio '+ratio(9));
+});
+test('rhythm tab uses one shape per power chord and gives way when a capo sits above the root',()=>{
+  const a=analyze(piece(),20);
+  const show=perform(a,a.sections.map(()=>({rhythm:'sustain',lead:'rest',drums:'off',intensity:3})),{tuning:'Drop D'});
+  for(const g of rhythmTab(show,'Drop D',0)){
+    assert.equal(new Set(g.map(n=>n.fret)).size,1);
+    for(const n of g)assert.equal(n.pitch,TUNINGS['Drop D'][n.string]+n.fret);
+  }
+  const standard=perform(a,a.sections.map(()=>({rhythm:'sustain',lead:'rest',drums:'off',intensity:3})),{tuning:'E standard'});
+  for(const g of rhythmTab(standard,'E standard',0)){
+    assert.equal(g[1].fret-g[0].fret,2);
+    for(const n of g)assert.equal(n.pitch,TUNINGS['E standard'][n.string]+n.fret);
+  }
+  assert.equal(rhythmTab(show,'Drop D',9),null);
+});

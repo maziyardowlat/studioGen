@@ -1,6 +1,8 @@
+import { setupStage } from './session-stage.js';
+import { setupDemoRecorder } from './demo-recorder.js';
 import { extractAAC } from './movie.js';
 import { sessionSamples } from './session-samples.js';
-import { applyFeel, beatMap, estimateKey, timing, harmony, groove, render, wav } from './session-engine.js';
+import { chorusTone, performanceMap, halfTimeFor, applyFeel, beatMap, estimateKey, timing, harmony, groove, render, wav } from './session-engine.js';
 import { parseProgression } from './band.js';
 
 const $=id=>document.getElementById(id);
@@ -22,15 +24,18 @@ const tracks=['Original','Drums','Bass','Guitar'].map((name,i)=>{
   return track;
 });
 let ctx, original, playing=false, origin=0, nodes=[], peaks=[], busy=false;
+const demoOutput=setupDemoRecorder(()=>ctx ||= new AudioContext());
 const status=text=>$('status').textContent=text;
 const level=t=>t.Mute || (!t.Solo && tracks.some(x=>x.Solo)) ? 0 : +t.volume.value/100;
+const stage=setupStage(tracks,level,draw);
 function update() {
+  draw();
   for (const {gain,track} of nodes) gain.gain.setTargetAtTime(level(track),ctx.currentTime,.012);
 }
 function mix(context, start, offset) {
   const master=context.createDynamicsCompressor();
   master.threshold.value=-6; master.ratio.value=16; master.attack.value=.002;
-  master.connect(context.destination);
+  master.connect(context===ctx?demoOutput(context):context.destination);
   return tracks.filter(t=>t.buffer).map(track=>{
     const source=context.createBufferSource(), gain=context.createGain();
     source.buffer=track.buffer; gain.gain.value=level(track);
@@ -40,6 +45,7 @@ function mix(context, start, offset) {
 }
 function draw() {
   const canvas=$('wave'), g=canvas.getContext('2d'), pos=+$('seek').value;
+  stage.draw(pos,playing);
   g.clearRect(0,0,1800,160);
   for (let i=0;i<450;i++) {
     g.fillStyle=original && i/450<pos/original.duration?'#d6ed9b':'#697668';
@@ -52,6 +58,7 @@ function draw() {
 draw();
 let frame;
 function pause() {
+  stage.pause();
   cancelAnimationFrame(frame);
   for (const node of nodes) node.source.stop();
   nodes=[]; playing=false; $('play').textContent='Play';
@@ -80,7 +87,7 @@ function lock(value) {
 }
 const takes=new Map();
 const isAI=()=>$('composer').value==='ai';
-let available=false;
+let available=false, supportsPerformance=false;
 $('composer').onchange=async()=>{
   clearBand();
   $('ai-info').hidden=!isAI();
@@ -95,9 +102,13 @@ $('composer').onchange=async()=>{
     const response=await fetch('/api/arrange',{cache:'no-store'});
     if(!response.ok) throw Error();
     const config=await response.json();
+    supportsPerformance=config.performanceMap===true;
     available=config.enabled;
     $('invite-row').hidden=!config.invite;
-    $('availability').textContent=available?'Ready · '+(config.model || 'legacy server'):'Configure the server API key and any required invites first.';
+    $('availability').textContent=!available?'Configure the server API key and any required invites first.':
+      !supportsPerformance?'Basic AI only · No beat map. Restart npm run dev and refresh for performance timing.':
+      'Ready · '+config.model+' · Beat map enabled';
+    if(available && !original) status('Import a recording or choose Try demo to enable generation.');
   } catch {
     $('availability').textContent='AI needs the updated server. Run PORT=5175 npm run dev and open http://localhost:5175/session.html or use local presets.';
   }
@@ -111,7 +122,8 @@ async function compose(bpm,beats,chords) {
   status('Composing '+$('take').value+'…');
   const response=await fetch('/api/arrange',{method:'POST',headers,body:JSON.stringify({
     prompt,bpm,chords:chords.map(c=>c.name).join(' '),take:$('take').value,
-    bars:Math.ceil((beats.length-1)/4),confirmed:true
+    bars:Math.ceil((beats.length-1)/4),confirmed:true,
+    performance:supportsPerformance?performanceMap(original,beats,halfTimeFor($('feel').value,prompt,bpm),$('breaks').checked):undefined
   })});
   const result=await response.json();
   if (!response.ok) throw Error(result.error || 'Arrangement failed.');
@@ -120,7 +132,8 @@ async function compose(bpm,beats,chords) {
 function clearBand() {
   $('score').textContent='';
   pause();
-  for (const t of tracks.slice(1)) t.buffer=null;
+  for (const t of tracks.slice(1)) {t.buffer=null;t.cues=null;}
+  draw();
   $('save').disabled=true;
 }
 $('demo').onclick=()=>load({demo:true,name:'Piano sketch'});
@@ -215,6 +228,7 @@ async function load(file) {
     const result=analyzeAudio(audio);
     takes.clear(); clearBand();
     original=tracks[0].buffer=audio;
+    stage.attach(file);
     showAnalysis(result);
     $('name').textContent=file.name;
     $('seek').max=audio.duration; $('seek').value=0;
@@ -253,15 +267,17 @@ async function generate(reuse=false) {
     $('bank-status').textContent=!recorded?'Offline synthesized instruments.':
       !missing.length?'Recorded · Acoustic kit, fingerstyle bass, clean and muted electric guitar.':
       'Sample downloads unavailable for '+missing.join(', ')+'. Using alternate sounds for those parts.';
-    const buffers=[];
+    const buffers=[],events=[];
     for (const t of tracks.slice(1)) {
       status('Rendering '+t.part+'…');
-      buffers.push(await render(t.part,original,{bpm,start,chords,pattern:playback,banks,beats,drumMs,breaks:$('breaks').checked}));
+      const cues={};events.push(cues);
+      buffers.push(await render(t.part,original,{cues,chorus:chorusTone($('prompt').value),follow:$('follow').checked,bpm,start,chords,pattern:playback,banks,beats,drumMs,breaks:$('breaks').checked}));
     }
-    buffers.forEach((b,i)=>tracks[i+1].buffer=b);
+    buffers.forEach((b,i)=>Object.assign(tracks[i+1],{buffer:b,cues:events[i]}));
+    draw();
     if (isAI()) {
       takes.set(take,pattern);
-      $('score').textContent=pattern.name+' · '+pattern.bars.length+' bars · '+playback.swing+'% swing';
+      $('score').textContent=pattern.name+' · '+pattern.bars.length+' bars · '+(pattern.patterns?pattern.patterns+' patterns · ':'Basic AI · ')+playback.swing+'% swing';
     }
     status((pattern.style || 'AI')+' · '+take+(playback.halfTime?' · Half-time':' · Original rhythm')+'. Ready to play.');
     if (resume) play();

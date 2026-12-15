@@ -2,7 +2,7 @@
   "framework": null,
   "buildCommand": "node scripts/build-vercel.mjs",
   "outputDirectory": "site",
-  "functions": { "api/artwork/*.js": { "maxDuration": 300 }, "api/lab/*.js": { "maxDuration": 300 } },
+  "functions": { "api/artwork/*.js": { "maxDuration": 300 }, "api/lab/*.js": { "maxDuration": 300 }, "api/producer.js": { "maxDuration": 90 } },
   "headers": [
     { "source": "/(.*)", "headers": [{ "key": "X-Content-Type-Options", "value": "nosniff" }] }
   ]

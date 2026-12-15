@@ -1,0 +1,97 @@
+// A persistent audio bus lets a recording span pauses, seeks and new takes.
+export function setupDemoRecorder(getContext) {
+  const button=document.getElementById('record-demo');
+  const hint=document.getElementById('record-hint');
+  const download=document.getElementById('demo-download');
+  let bus,recorder,timer,url;
+  function output(ctx){
+    if(!bus){
+      bus=ctx.createGain();
+      bus.connect(ctx.destination);
+    }
+    return bus;
+  }
+  const supported=navigator.mediaDevices?.getDisplayMedia && window.MediaRecorder;
+  if(!supported){
+    button.disabled=true;
+    hint.textContent='To record a demo, open this page in Chrome on localhost or HTTPS.';
+  }
+  function stop(){
+    if(!recorder || recorder.state==='inactive')return;
+    clearInterval(timer);
+    button.disabled=true;
+    button.textContent='Saving…';
+    recorder.stop();
+  }
+  button.onclick=async()=>{
+    if(recorder)return stop();
+    button.disabled=true;
+    let screen,audio,ctx;
+    const chunks=[];
+    let failed=false;
+    function finish(message){
+      clearInterval(timer);
+      if(audio)bus.disconnect(audio);
+      for(const track of [...(screen?.getTracks()??[]),...(audio?.stream.getTracks()??[])])track.stop();
+      recorder=null;
+      button.disabled=false;
+      button.ariaPressed='false';
+      button.textContent='Record demo';
+      hint.textContent=message;
+    }
+    try {
+      ctx=getContext();
+      const resume=ctx.resume();
+      const capture=navigator.mediaDevices.getDisplayMedia({
+        video:{displaySurface:'browser',width:{ideal:1920,max:1920},height:{ideal:1080,max:1080},frameRate:{ideal:30,max:30}},
+        audio:false,preferCurrentTab:true,selfBrowserSurface:'include',
+        monitorTypeSurfaces:'exclude',surfaceSwitching:'exclude'
+      });
+      screen=await capture;
+      await resume;
+      const video=screen.getVideoTracks()[0];
+      if(!video || video.readyState==='ended')return finish('Sharing ended before recording started.');
+      if(video.getSettings().displaySurface && video.getSettings().displaySurface!=='browser')
+        return finish('Choose the Session Band tab to record the page.');
+      audio=ctx.createMediaStreamDestination();
+      output(ctx).connect(audio);
+      const stream=new MediaStream([video,...audio.stream.getAudioTracks()]);
+      const mimeType=['video/webm;codecs=vp8,opus','video/webm','video/mp4']
+        .find(type=>MediaRecorder.isTypeSupported(type));
+      recorder=new MediaRecorder(stream,{...(mimeType?{mimeType}:{}),videoBitsPerSecond:6000000});
+      recorder.ondataavailable=e=>{if(e.data.size)chunks.push(e.data)};
+      recorder.onerror=()=>{failed=true;stop()};
+      recorder.onstop=()=>{
+        if(!chunks.length)return finish('No video captured. Try recording again.');
+        const type=chunks[0].type || recorder.mimeType;
+        const ext=type.includes('mp4')?'mp4':'webm';
+        if(url)URL.revokeObjectURL(url);
+        url=URL.createObjectURL(new Blob(chunks,{type}));
+        download.href=url;
+        download.download='Formant-demo-'+new Date().toISOString().slice(0,19).replace(/:/g,'-')+'.'+ext;
+        download.textContent='Save '+ext.toUpperCase()+' again';
+        download.hidden=false;
+        finish(failed?'Recording interrupted. Check the partial video.':'Demo ready. Use the save link if the download didn’t start.');
+        download.click();
+      };
+      video.onended=stop;
+      recorder.start(1000);
+      const start=Date.now();
+      function tickDemo(){
+        const seconds=Math.floor((Date.now()-start)/1000);
+        button.textContent='Stop · '+Math.floor(seconds/60)+':'+String(seconds%60).padStart(2,'0');
+      }
+      tickDemo();
+      timer=setInterval(tickDemo,500);
+      button.disabled=false;
+      button.ariaPressed='true';
+      hint.textContent='Recording the shared tab and session mix. Stay on this page until you stop.';
+    } catch(error){
+      finish(error.name==='NotAllowedError'?'Sharing cancelled or blocked. Choose this tab to record.':'Couldn’t start recording. Try Chrome on localhost or HTTPS.');
+    }
+  };
+  window.addEventListener('beforeunload',event=>{
+    if(recorder){event.preventDefault();event.returnValue=true}
+  });
+  return output;
+}

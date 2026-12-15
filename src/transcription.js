@@ -67,7 +67,7 @@ export function modes(notes){
 }
 
 export const tuning=[40,45,50,55,59,64];
-export function arrange(notes,style,capo,easy){
+export function arrange(notes,style,capo,easy,strings=tuning){
   const groups=[];
   for(const n of [...notes].sort((a,b)=>a.time-b.time)){
     if(!groups.length || n.time-groups.at(-1)[0].time>.048) groups.push([]);
@@ -84,7 +84,7 @@ export function arrange(notes,style,capo,easy){
       const next=[];
       for(const path of paths){
         if(path.items.length) next.push({...path,cost:path.cost+24});
-        tuning.forEach((base,string)=>{
+        strings.forEach((base,string)=>{
           if(path.items.some(x=>x.string===string)) return;
           for(let pitch=note.pitch-48;pitch<=note.pitch+48;pitch+=12){
             const fret=pitch-base-capo;

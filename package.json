@@ -5,7 +5,7 @@
   "type": "module",
   "description": "A local visual instrument where live guitar paints and uncovers murals.",
   "scripts": {
-    "dev": "node scripts/server.mjs",
+    "dev": "node --watch scripts/server.mjs",
     "build": "node scripts/build.mjs",
     "test": "node --test tests/*.test.mjs"
   },

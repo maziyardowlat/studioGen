@@ -87,3 +87,8 @@ test('isolated jitter leaves drums intact while silent passages suppress hits',(
   assert.equal(levels[3],0);
   assert.ok(levels[4]>0 && levels[4]<1);
 });
+test('half-time holds the kit for two more beats without moving later hits',()=>{
+  const beats=[0,.6,1.2,1.8,2.4,3,3.6,4.2,4.8,5.4,6];
+  const levels=drumDynamics(beats,[false,false,true,true],2);
+  assert.deepEqual(levels,[1,.55,0,0,0,0,.48,.74,1,1]);
+});

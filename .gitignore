@@ -9,3 +9,5 @@ dist/
 site/
 .vercel
 .env*
+
+.local-demos/
