@@ -342,8 +342,8 @@ function stageDrummer(g,stage,s,t,energy){
   stand(...STAGE_KIT.crash.at,-82);stand(...STAGE_KIT.ride.at,92);stand(...STAGE_KIT.hat.at,60);
   // Drummer.
   g.save();g.translate(0,-62);g.rotate(lean);g.translate(0,down*5);
-  pen.shape('M-15 8 L-17 -22 L-22 -44 Q-23 -56 -11 -58 L11 -58 Q23 -56 22 -44 L17 -22 L15 8Z','#d9d3c1',STAGE_INK);
-  pen.shape('M-10 -58 Q0 -47 10 -58 L8 -58 Q0 -51 -8 -58Z','#a9a38f');
+  pen.shape('M-15 8 L-17 -22 L-22 -44 Q-23 -56 -11 -58 L11 -58 Q23 -56 22 -44 L17 -22 L15 8Z','#141619',STAGE_INK);
+  pen.shape('M-10 -58 Q0 -47 10 -58 L8 -58 Q0 -51 -8 -58Z','#292c30');
   pen.shape('M0 -40 L4 -30 L13 -29 L6 -23 L8 -13 L0 -19 L-8 -13 L-6 -23 L-13 -29 L-4 -30Z','#cf4434');
   pen.bone(0,-54,6.5,0,-66+down*4,6);g.fillStyle=look.skin;g.fill();
   g.save();g.translate(-1+side*2,-75+down*9);g.rotate(down*.2*side+lean);
@@ -377,7 +377,7 @@ function stageDrummer(g,stage,s,t,energy){
   for(const name of ['left','right']){
     const s1=name==='right'?1:-1,from=shoulder(s1),{hand,tip}=hands[name],arm=stageJoint(...from,hand[0],hand[1],22,21,-s1);
     for(const [n,old] of trail[name].entries())pen.line('rgba(255,244,214,'+(.2-.055*n)+')',3,...old.hand,...old.tip);
-    pen.limb(from,arm,[8,6.5,4.6],'#d9d3c1',look.skin);
+    pen.limb(from,arm,[8,6.5,4.6],'#141619',look.skin);
     pen.line(STAGE_INK,4.4,arm[2],arm[3],...tip);pen.line('#f0dcae',2.6,arm[2]-(tip[0]-arm[2])*.2,arm[3]-(tip[1]-arm[3])*.2,...tip);
     pen.oval(STAGE_INK,arm[2],arm[3],6.6);pen.oval(look.skin,arm[2],arm[3],5);
   }
