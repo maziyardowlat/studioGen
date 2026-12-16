@@ -82,7 +82,7 @@ function withoutGhosts(sorted){
 export function split(notes){
   const clean=notes
     .filter(n=>Number.isFinite(n.time+n.pitch+n.duration+n.level) && n.duration>0 && n.time>=0)
-    .map(n=>({time:n.time,pitch:Math.round(n.pitch),duration:n.duration,level:clamp(n.level,0,1)}))
+    .map(n=>({time:n.time,pitch:Math.round(n.pitch),duration:n.duration,level:clamp(n.level,0,1),...(n.reattack?{reattack:true}:{})}))
     .sort((a,b)=>a.time-b.time||a.pitch-b.pitch);
   const sorted=withoutGhosts(clean);
   const events=[];
@@ -108,7 +108,7 @@ export function split(notes){
     // is the strike. It also hears a string stir before it is struck, faintly, barely over the
     // floor (so faint that it might as well not have been heard): a far louder detection, or
     // any louder one after such a faint one, is the strike, and the note takes its time.
-    if(last && last.pitch===top.pitch && top.time-last.time<.26){
+    if(last && last.pitch===top.pitch && top.time-last.time<.26 && !top.reattack){
       const end=Math.max(last.time+last.duration,top.time+top.duration);
       const faint=last.level<.36;
       if(top.level>last.level*(faint?1.2:1.6)){last.time=top.time;last.level=top.level}
@@ -121,8 +121,11 @@ export function split(notes){
       if(top.level<=last.level)continue;
       melody.pop();used.delete(origin.get(last));
     }
-    // Inner notes of an arpeggio: quieter than the line and well below it.
-    if(last && top.time-last.time<.5 && top.pitch<last.pitch-7 && top.level<last.level*.85)continue;
+    // A held top note can continue the melody even when it drops by a sixth or more.
+    // Other softer notes well below the previous lead are usually inner arpeggio notes.
+    const upperVoice=last && top.pitch>=67 && top.duration>=.25 && top.level>=last.level*.8
+      && event.every(n=>n.pitch<=top.pitch);
+    if(last && top.time-last.time<.5 && top.pitch<last.pitch-7 && top.level<last.level*.85 && !upperVoice)continue;
     if(last && top.time-last.time<.11 && top.level<last.level)continue;
     const note={...top};
     melody.push(note);used.add(top);origin.set(note,top);lead=top.pitch;
@@ -365,7 +368,7 @@ function mainTune(melody,accompaniment,beat){
     if(main(n)){kept.push(n);return}
     const before=melody.slice(0,i).reverse().find(main),after=melody.slice(i+1).find(main);
     const ref=Math.max(before?.level??0,after?.level??0),last=kept.at(-1);
-    const repeat=last && last.pitch===n.pitch && n.time-last.time<big*1.1;
+    const repeat=last && last.pitch===n.pitch && n.time-last.time<big*1.1 && !n.reattack;
     // A note held through much of the beat may sit a little under the tune (a passing note);
     // a short one has to be nearly as loud, or it is an inner voice.
     const held=clamp((n.duration/big-.2)/.25,0,1);

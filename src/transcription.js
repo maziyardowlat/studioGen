@@ -15,7 +15,8 @@ export async function neural(data,progress=()=>{},{model='basic',signal}={}) {
     if(!e.noWorker)throw e;
     notes=await runModel(model,audio,progress);
   }
-  return notes.filter(n=>Number.isFinite(n.level+n.time+n.pitch+n.duration) && n.time>=0 && n.time<data.length/22050);
+  notes=notes.filter(n=>Number.isFinite(n.level+n.time+n.pitch+n.duration) && n.time>=0 && n.time<data.length/22050);
+  return model==='piano' && notes.length?recoverPianoAttacks(data,notes):notes;
 }
 function hearInWorker(model,audio,progress,signal){
   return new Promise((resolve,reject)=>{
@@ -87,6 +88,49 @@ export function spectral(data) {
     for(const key of active.keys()) if(!seen.has(key)) active.delete(key);
   }
   return notes.filter(n=>n.duration>=.11);
+}
+
+// Cross-check the piano model against the recording. Spectral peaks alone can be overtones
+// or ringing strings, so require a fresh rise at a pitch the model already heard nearby.
+export function recoverPianoAttacks(data,notes){
+  const recovered=[];
+  const sorted=notes.map(n=>({...n})).sort((a,b)=>a.time-b.time);
+  const byPitch=new Map();
+  for(const n of sorted){
+    if(!byPitch.has(n.pitch))byPitch.set(n.pitch,[]);
+    byPitch.get(n.pitch).push(n);
+  }
+  for(const n of spectral(data)){
+    if(n.pitch<67 || n.level<.85 || n.duration<.115)continue;
+    const same=byPitch.get(n.pitch)??[];
+    if(!same.some(m=>Math.abs(m.time-n.time)<4) || same.some(m=>Math.abs(m.time-n.time)<.2))continue;
+    // Leave an existing treble attack in charge of its event. A nearby higher attack
+    // also makes the candidate more likely to be an inner voice.
+    if(sorted.some(m=>m.pitch>=67 && m.duration>=.16 && Math.abs(m.time-n.time)<.115))continue;
+    if(sorted.some(m=>m.pitch>n.pitch && m.duration>=.12 && m.level>=.55 && Math.abs(n.time-m.time)<.24))continue;
+    const rise=[-.045,-.025,-.005,.015,.035].some(offset=>{
+      const time=n.time+offset;
+      return pitchEnergy(data,n.pitch,time)>2.2*Math.max(.2,pitchEnergy(data,n.pitch,time-.055));
+    });
+    if(!rise)continue;
+    const previous=[...same].reverse().find(m=>m.time<n.time && m.time+m.duration>n.time);
+    const duration=previous?Math.max(n.duration,previous.time+previous.duration-n.time):n.duration;
+    const level=Math.max(.55,previous?.level??0);
+    if(previous)previous.duration=n.time-previous.time;
+    recovered.push({time:n.time,pitch:n.pitch,duration,level,...(previous?{reattack:true}:{})});
+  }
+  return [...sorted,...recovered].sort((a,b)=>a.time-b.time);
+}
+
+function pitchEnergy(data,pitch,time){
+  const rate=22050,size=1024,start=Math.round(time*rate),freq=2*Math.PI*midiHz(pitch)/rate;
+  let real=0,imaginary=0;
+  for(let i=0;i<size;i++){
+    const sample=(data[start+i]??0)*Math.sin(Math.PI*i/size)**2;
+    real+=sample*Math.cos(i*freq);
+    imaginary+=sample*Math.sin(i*freq);
+  }
+  return Math.hypot(real,imaginary);
 }
 
 export function modes(notes){
