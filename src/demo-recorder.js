@@ -1,3 +1,32 @@
+// An MP4 holds one frame size, but a shared screen changes size as you work: a tab shrinks
+// when Chrome's sharing bar appears, a window is resized, another surface is picked. After
+// the first change QuickTime, Safari and Preview freeze on the opening frame (the top of the
+// page) while the sound runs on. So the recording gets a copy at the first frame's size,
+// every later frame fitted inside it. Frames drive the copy, not timers, so it keeps going
+// while this tab is in the background.
+export function steadyFrames(track){
+  if(typeof MediaStreamTrackProcessor==='undefined' || typeof MediaStreamTrackGenerator==='undefined' || typeof OffscreenCanvas==='undefined')
+    return {track,stop(){}};
+  const generator=new MediaStreamTrackGenerator({kind:'video'});
+  const abort=new AbortController();
+  let canvas,g;
+  new MediaStreamTrackProcessor({track}).readable.pipeThrough(new TransformStream({transform(frame,out){
+    const w=frame.displayWidth,h=frame.displayHeight;
+    if(!canvas){
+      canvas=new OffscreenCanvas(Math.max(2,w&~1),Math.max(2,h&~1));
+      g=canvas.getContext('2d');
+    }
+    const scale=Math.min(canvas.width/w,canvas.height/h);
+    g.fillStyle='#000';
+    g.fillRect(0,0,canvas.width,canvas.height);
+    g.drawImage(frame,(canvas.width-w*scale)/2,(canvas.height-h*scale)/2,w*scale,h*scale);
+    const timestamp=frame.timestamp;
+    frame.close();
+    out.enqueue(new VideoFrame(canvas,{timestamp}));
+  }}),{signal:abort.signal}).pipeTo(generator.writable,{signal:abort.signal}).catch(()=>{});
+  return {track:generator,stop(){abort.abort();generator.stop()}};
+}
+
 // A persistent audio bus lets a recording span pauses, seeks and new takes.
 export function setupDemoRecorder(getContext,page='Session Band') {
   const button=document.getElementById('record-demo');
@@ -26,11 +55,12 @@ export function setupDemoRecorder(getContext,page='Session Band') {
   button.onclick=async()=>{
     if(recorder)return stop();
     button.disabled=true;
-    let screen,audio,ctx,keepAlive;
+    let screen,audio,ctx,keepAlive,steady;
     const chunks=[];
     let failed=false;
     function finish(message){
       clearInterval(timer);
+      steady?.stop();
       if(keepAlive){keepAlive.stop();keepAlive.disconnect();}
       if(audio)bus.disconnect(audio);
       for(const track of [...(screen?.getTracks()??[]),...(audio?.stream.getTracks()??[])])track.stop();
@@ -62,11 +92,13 @@ export function setupDemoRecorder(getContext,page='Session Band') {
       keepAlive.offset.value=0.000001;
       keepAlive.connect(audio);
       keepAlive.start();
-      const stream=new MediaStream([video,...audio.stream.getAudioTracks()]);
       const formats=['video/webm;codecs=vp8,opus','video/webm','video/mp4'];
       if(page==='Transcribe')formats.unshift('video/mp4;codecs=avc1.42E028,mp4a.40.2');
       const mimeType=formats
         .find(type=>MediaRecorder.isTypeSupported(type));
+      // WebM follows a change of size; MP4 needs the steady copy.
+      if(mimeType?.includes('mp4'))steady=steadyFrames(video);
+      const stream=new MediaStream([steady?.track??video,...audio.stream.getAudioTracks()]);
       recorder=new MediaRecorder(stream,{...(mimeType?{mimeType}:{}),videoBitsPerSecond:8000000});
       recorder.ondataavailable=e=>{if(e.data.size)chunks.push(e.data)};
       recorder.onerror=()=>{failed=true;stop()};
