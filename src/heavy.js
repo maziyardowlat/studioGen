@@ -94,7 +94,9 @@ export function split(notes){
   let lead;
   for(const event of events){
     const loudest=Math.max(...event.map(n=>n.level));
-    const score=n=>n.level+.3*Math.min(1,n.duration/.45)+.014*(n.pitch-60)-.018*Math.abs(n.pitch-(lead??n.pitch));
+    // Give the upper voice enough weight to survive a louder inner chord tone. The
+    // register and overtone checks still keep octave doubles in the tune's register.
+    const score=n=>n.level+.3*Math.min(1,n.duration/.45)+.04*(n.pitch-60)-.018*Math.abs(n.pitch-(lead??n.pitch));
     const loud=event.filter(n=>n.pitch>=57 && n.level>=loudest*.55 && n.level>=.3 && (n.pitch>=60 || n.level>=.45));
     // Within one strike, a note the piano model heard outranks an attack recovered from the
     // spectrum, which may be an overtone of the very notes struck.
@@ -139,6 +141,11 @@ export function split(notes){
       if(top.level<=last.level)continue;
       melody.pop();used.delete(origin.get(last));
     }
+    // A softer lower tone shortly after a sustained top note is the rest of a rolled
+    // chord. Keep it in the accompaniment rather than cutting the melody short.
+    // Short melody notes and a stronger new attack can still start a descending run.
+    if(last && last.duration>=.35 && top.time-last.time<Math.min(.18,last.duration*.3)
+      && top.pitch<last.pitch && last.pitch-top.pitch<12 && top.level<last.level*.97)continue;
     // A held top note can continue the melody even when it drops by a sixth or more.
     // Other softer notes well below the previous lead are usually inner arpeggio notes.
     const upperVoice=last && top.pitch>=67 && top.duration>=.25 && top.level>=last.level*.8
