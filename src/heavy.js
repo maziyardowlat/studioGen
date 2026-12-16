@@ -82,7 +82,7 @@ function withoutGhosts(sorted){
 export function split(notes){
   const clean=notes
     .filter(n=>Number.isFinite(n.time+n.pitch+n.duration+n.level) && n.duration>0 && n.time>=0)
-    .map(n=>({time:n.time,pitch:Math.round(n.pitch),duration:n.duration,level:clamp(n.level,0,1),...(n.reattack?{reattack:true}:{})}))
+    .map(n=>({time:n.time,pitch:Math.round(n.pitch),duration:n.duration,level:clamp(n.level,0,1),...(n.reattack?{reattack:true}:{}),...(n.recovered?{recovered:true}:{})}))
     .sort((a,b)=>a.time-b.time||a.pitch-b.pitch);
   const sorted=withoutGhosts(clean);
   const events=[];
@@ -95,7 +95,10 @@ export function split(notes){
   for(const event of events){
     const loudest=Math.max(...event.map(n=>n.level));
     const score=n=>n.level+.3*Math.min(1,n.duration/.45)+.014*(n.pitch-60)-.018*Math.abs(n.pitch-(lead??n.pitch));
-    const candidates=event.filter(n=>n.pitch>=57 && n.level>=loudest*.55 && n.level>=.3 && (n.pitch>=60 || n.level>=.45));
+    const loud=event.filter(n=>n.pitch>=57 && n.level>=loudest*.55 && n.level>=.3 && (n.pitch>=60 || n.level>=.45));
+    // Within one strike, a note the piano model heard outranks an attack recovered from the
+    // spectrum, which may be an overtone of the very notes struck.
+    const candidates=loud.some(n=>!n.recovered)?loud.filter(n=>!n.recovered):loud;
     // A note and its octave struck together are one note of the tune, doubled: the lead stays
     // in the line's register (the lower octave to begin with) rather than jumping for one note.
     const register=n=>Math.abs(n.pitch-(lead??-Infinity));
@@ -108,7 +111,7 @@ export function split(notes){
     // is the strike. It also hears a string stir before it is struck, faintly, barely over the
     // floor (so faint that it might as well not have been heard): a far louder detection, or
     // any louder one after such a faint one, is the strike, and the note takes its time.
-    if(last && last.pitch===top.pitch && top.time-last.time<.26 && !top.reattack){
+    if(last && last.pitch===top.pitch && top.time-last.time<.26){
       const end=Math.max(last.time+last.duration,top.time+top.duration);
       const faint=last.level<.36;
       if(top.level>last.level*(faint?1.2:1.6)){last.time=top.time;last.level=top.level}
@@ -365,7 +368,7 @@ export function analyze(notes,duration){
 // The tune a single guitar should play. The main notes, which land on the tune's big beats,
 // always stay. Between them, four things a piano does sound like stray extra notes on guitar,
 // and are left to the accompaniment: striking the same note again before the tune moves on (a
-// guitarist lets it ring); a note clearly quieter than the tune around it (an inner voice of the
+// guitarist lets it ring), or an attack only the spectrum heard, off the big beats; a note clearly quieter than the tune around it (an inner voice of the
 // right hand, not the tune); a lone flick too short to hold, struck well away from the half beat
 // (a grace note or a finger brushing a key on the way to the main note); and the rolled chord
 // after the tune's final note.
@@ -383,14 +386,18 @@ function mainTune(melody,accompaniment,beat){
     if(main(n)){kept.push(n);return}
     const before=melody.slice(0,i).reverse().find(main),after=melody.slice(i+1).find(main);
     const ref=Math.max(before?.level??0,after?.level??0),last=kept.at(-1);
-    const repeat=last && last.pitch===n.pitch && n.time-last.time<big*1.1 && !n.reattack;
+    // A re-strike heard by the attack check counts the same: a single line lets the note ring.
+    const repeat=last && last.pitch===n.pitch && n.time-last.time<big*1.1;
+    // An attack the piano model never heard, recovered from the recording's spectrum, is often
+    // a string stirring or an overtone rising: it joins the tune only on one of its big beats.
+    const unheard=n.recovered;
     // A note held through much of the beat may sit a little under the tune (a passing note);
     // a short one has to be nearly as loud, or it is an inner voice.
     const held=clamp((n.duration/big-.2)/.25,0,1);
     const quiet=n.level<ref*(.85-.15*held);
     const ending=before && !after && n.time-before.time<big*1.5;
     if(repeat){last.duration=Math.max(last.duration,n.time+n.duration-last.time)}
-    if(repeat || quiet || ending){dropped.push(n);return}
+    if(repeat || unheard || quiet || ending){dropped.push(n);return}
     kept.push(n);
   });
   // Flicks, among what is left: the only note between two main notes, too short to hold, and

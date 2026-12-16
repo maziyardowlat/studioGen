@@ -247,6 +247,18 @@ test('the tune drops re-struck notes and quiet chord tones, never the main notes
   tune.splice(19,0,64);
   assert.deepEqual(a.melody.map(n=>n.pitch),tune);
 });
+test('attacks only the spectrum heard stay off the lead between big beats, and never outrank a heard note',()=>{
+  const {notes,steps,end}=rubato();
+  const tune=steps.map((_,k)=>[62,65,67,69][k%4]);
+  // As in Ezio's Family: a recovered A4 rising a moment before the A4 on the next big beat, and
+  // a recovered re-strike of the held F4, both as loud as the tune. Neither was played.
+  notes.push({...note(steps[2]+.3*(steps[3]-steps[2]),69,.5,.66),recovered:true});
+  notes.push({...note(steps[5]+.5*(steps[6]-steps[5]),65,.4,.66),recovered:true,reattack:true});
+  assert.deepEqual(analyze(notes,end+2).melody.map(n=>n.pitch),tune);
+  // The sixth harmonic of a bass note, recovered as an A4, struck with the tune's D4.
+  assert.deepEqual(split([note(0,62,.9,.6),{...note(.01,69,.6,.7),recovered:true}]).melody.map(n=>n.pitch),[62]);
+  assert.deepEqual(split([note(0,62,.9,.6),note(.01,69,.6,.7)]).melody.map(n=>n.pitch),[69]);
+});
 test('a short flick just before a main note is left out, a held note on the half beat stays',()=>{
   const {notes,steps,end}=rubato();
   // A tenth-of-a-second F4 four fifths of the way to the next main note, as loud as the tune:

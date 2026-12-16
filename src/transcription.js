@@ -117,7 +117,7 @@ export function recoverPianoAttacks(data,notes){
     const duration=previous?Math.max(n.duration,previous.time+previous.duration-n.time):n.duration;
     const level=Math.max(.55,previous?.level??0);
     if(previous)previous.duration=n.time-previous.time;
-    recovered.push({time:n.time,pitch:n.pitch,duration,level,...(previous?{reattack:true}:{})});
+    recovered.push({time:n.time,pitch:n.pitch,duration,level,recovered:true,...(previous?{reattack:true}:{})});
   }
   return [...sorted,...recovered].sort((a,b)=>a.time-b.time);
 }
