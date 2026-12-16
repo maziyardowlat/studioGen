@@ -61,3 +61,25 @@ test('the drummer hits the toms in a fill',()=>{
   for(const d of show.drums)assert.ok(stageAt(stage,d.time+.001).drums[d.voice].since<.002,d.voice);
   assert.equal(stageAt(stage,1.3).drums['tom-low'].until.toFixed(2),'0.45');
 });
+
+test('the band moves to the kick and snare, without twitching on fast kicks',()=>{
+  const hits=(voice,list)=>list.map(time=>({time,voice,level:.8}));
+  const show={lead:[],bass:[],rhythm:[{time:8,duration:1,pitches:[40],mute:0}],drums:[...hits('kick',[0,.125,.25,.375,1]),...hits('snare',[.5,1.5])]};
+  const {pulse}=prepareStage(show);
+  assert.deepEqual(pulse,[0,.375,1,1.5,8]);
+});
+
+test('someone leaps on a big crash in a loud section, but not on every crash',()=>{
+  const show={lead:[],bass:[],rhythm:[],drums:[1,10,12,20].map(time=>({time,voice:'crash',level:.8}))};
+  const {leaps}=prepareStage(show,[{start:0,intensity:2},{start:9,intensity:5}]);
+  assert.deepEqual(leaps.map(l=>l.time),[10,20]);
+  assert.ok(leaps.every(l=>l.who.length));
+});
+
+test('every drum hit belongs to one hand, in order, and the kick to neither',()=>{
+  const voices=['kick','snare','hat','ride','crash','tom-high','tom-mid','tom-low'];
+  const {hands}=prepareStage({lead:[],bass:[],rhythm:[],drums:voices.map((voice,i)=>({time:8-i,voice,level:.8}))});
+  const played=[...hands.left.list,...hands.right.list].map(h=>h.voice).sort();
+  assert.deepEqual(played,voices.filter(v=>v!=='kick').sort());
+  for(const hand of [hands.left,hands.right])assert.deepEqual(hand.times,[...hand.times].sort((a,b)=>a-b));
+});
