@@ -43,17 +43,17 @@ export function setupDemoRecorder(getContext,page='Session Band') {
     try {
       ctx=getContext();
       const resume=ctx.resume();
+      // The whole screen by default, so a demo shows everything on it (the page scrolled, other
+      // windows, the video beside it); a window or a tab can still be picked instead. The mix
+      // comes from the page's own audio, whatever is shared.
       const capture=navigator.mediaDevices.getDisplayMedia({
-        video:{displaySurface:'browser',width:{ideal:1920,max:1920},height:{ideal:1080,max:1080},frameRate:{ideal:30,max:30}},
-        audio:false,preferCurrentTab:true,selfBrowserSurface:'include',
-        monitorTypeSurfaces:'exclude',surfaceSwitching:'exclude'
+        video:{displaySurface:'monitor',width:{ideal:1920,max:1920},height:{ideal:1080,max:1080},frameRate:{ideal:30,max:30}},
+        audio:false,selfBrowserSurface:'include',monitorTypeSurfaces:'include',surfaceSwitching:'include'
       });
       screen=await capture;
       await resume;
       const video=screen.getVideoTracks()[0];
       if(!video || video.readyState==='ended')return finish('Sharing ended before recording started.');
-      if(video.getSettings().displaySurface && video.getSettings().displaySurface!=='browser')
-        return finish('Choose the '+page+' tab to record the page.');
       audio=ctx.createMediaStreamDestination();
       output(ctx).connect(audio);
       // Web Audio can suspend an idle graph while the captured tab keeps
@@ -67,7 +67,7 @@ export function setupDemoRecorder(getContext,page='Session Band') {
       if(page==='Transcribe')formats.unshift('video/mp4;codecs=avc1.42E028,mp4a.40.2');
       const mimeType=formats
         .find(type=>MediaRecorder.isTypeSupported(type));
-      recorder=new MediaRecorder(stream,{...(mimeType?{mimeType}:{}),videoBitsPerSecond:6000000});
+      recorder=new MediaRecorder(stream,{...(mimeType?{mimeType}:{}),videoBitsPerSecond:8000000});
       recorder.ondataavailable=e=>{if(e.data.size)chunks.push(e.data)};
       recorder.onerror=()=>{failed=true;stop()};
       recorder.onstop=()=>{
@@ -94,9 +94,9 @@ export function setupDemoRecorder(getContext,page='Session Band') {
       timer=setInterval(tickDemo,500);
       button.disabled=false;
       button.ariaPressed='true';
-      hint.textContent='Recording the shared tab and selected mix. Keep the performance visible until you stop.';
+      hint.textContent='Recording the '+({monitor:'whole screen',window:'window',browser:'tab'}[video.getSettings().displaySurface]??'screen')+' and the selected mix. Keep the performance visible until you stop.';
     } catch(error){
-      finish(error.name==='NotAllowedError'?'Sharing cancelled or blocked. Choose this tab to record.':'Couldn’t start recording. Try Chrome on localhost or HTTPS.');
+      finish(error.name==='NotAllowedError'?'Sharing cancelled or blocked. Choose Entire screen to record.':'Couldn’t start recording. Try Chrome on localhost or HTTPS.');
     }
   };
   window.addEventListener('beforeunload',event=>{

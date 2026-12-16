@@ -115,6 +115,21 @@ export function split(notes){
       last.duration=end-last.time;
       used.add(top);continue;
     }
+    // A rolled octave: the pianist strikes the tune note and its octave a moment apart (Onsets
+    // and Frames hears the bottom about a tenth of a second before the top). It is one note of
+    // the tune, doubled: the lead plays it once, from the first strike, in the register of the
+    // line so far (the lower octave to begin with), and the other stays in the accompaniment.
+    if(last && Math.abs(top.pitch-last.pitch)===12 && top.time-last.time<.17){
+      const recent=melody.slice(-5,-1).map(n=>n.pitch);
+      const home=recent.length?recent.reduce((a,b)=>a+b,0)/recent.length:Math.min(top.pitch,last.pitch);
+      const end=Math.max(last.time+last.duration,top.time+top.duration);
+      if(Math.abs(top.pitch-home)<Math.abs(last.pitch-home)){
+        const note={...top,time:last.time,duration:end-last.time,level:Math.max(top.level,last.level)};
+        used.delete(origin.get(last));used.add(top);origin.set(note,top);
+        melody[melody.length-1]=note;lead=top.pitch;
+      }else{last.duration=end-last.time;last.level=Math.max(top.level,last.level)}
+      continue;
+    }
     // A chord split across two events by a frame of timing is still one attack: the louder
     // note is the tune, and the other goes back to the accompaniment.
     if(last && top.time-last.time<.06){
@@ -442,7 +457,9 @@ export function articulate(line,{vibrato=3,slides=0,bends=0}={}){
     if(prev && Math.abs(prev.time+prev.duration-n.time)<.02 && n.time-prev.time<1.6){
       const step=n.pitch-prev.pitch,size=Math.abs(step);
       if(step>0 && size<=2 && e.duration>=.38 && chance(i,1)<bends/10){e.attack='bend';e.glide=.08+.03*size}
-      else if(size>0 && size<=2 && chance(i,2)<slides/10){e.attack='legato';e.glide=.012}
+      // A hammer-on or pull-off belongs in a quick run: after a held note the string has died
+      // away, and a note barely excited sounds like a mistake, so a slow tune is picked.
+      else if(size>0 && size<=2 && n.time-prev.time<.3 && chance(i,2)<slides/10){e.attack='legato';e.glide=.012}
       else if(size>=3 && size<=7 && chance(i,3)<slides/10){e.attack='slide';e.glide=.045+.008*size}
     }
     // Vibrato only on notes long enough to hold first, and at most a fifth of a semitone.

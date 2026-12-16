@@ -124,6 +124,24 @@ test('legato steps, slides and bends glide from the previous note instead of re-
   assert.ok(e[3].vibrato>0);
   assert.ok(articulate(line,{vibrato:0}).every(x=>x.vibrato===0));
 });
+test('a rolled octave is one tune note, played once in the line\'s register',()=>{
+  // Onsets and Frames hears each octave of a rolled intro a tenth of a second apart, bottom first.
+  const tune=[74,77,79,81,74,77,79,77];
+  const notes=tune.flatMap((p,i)=>[note(i*1.12+.19,p,.8,.67),note(i*1.12+.29,p+12,1.1,.7)]);
+  const {melody}=split(notes);
+  assert.deepEqual(melody.map(n=>n.pitch),tune);
+  assert.ok(melody.every((n,i)=>Math.abs(n.time-(i*1.12+.19))<1e-9));
+  // The tune already in the upper octave stays there when the roll starts from below.
+  const high=split([note(0,86,.9,.7),note(1,89,.9,.7),note(2,79,.8,.67),note(2.1,91,1,.7)]);
+  assert.deepEqual(high.melody.map(n=>n.pitch),[86,89,91]);
+  assert.equal(high.melody[2].time,2);
+});
+test('a slow tune is picked: hammer-ons and pull-offs only in a quick run',()=>{
+  const slow=articulate([note(0,67,1),note(1,69,1),note(2,67,1)],{slides:10});
+  assert.ok(slow.every(e=>e.attack!=='legato'));
+  const quick=articulate([note(0,67,.2),note(.2,69,.2),note(.4,67,.2)],{slides:10});
+  assert.ok(quick.slice(1).every(e=>e.attack==='legato'));
+});
 test('the lead never plays two notes at once, in any section',()=>{
   const a=analyze(piece(),20),show=perform(a,autoPlan(a));
   assert.deepEqual(LEADS,['rest','melody']);
