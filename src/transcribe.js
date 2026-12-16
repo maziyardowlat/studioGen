@@ -417,10 +417,10 @@ function drawPlan(){
 let lastSound='metal';
 const chosenSound=()=>SOUNDS[el('sound-pick').value]?el('sound-pick').value:lastSound;
 function startSound(name){
-  const {rig,feel,levels}=SOUNDS[name];
+  const {rig,feel,levels,tuning=heavy.tuning}=SOUNDS[name];
   el('sound-pick').value=lastSound=name;
   plan=autoPlan(heavy,name);
-  setRig(rig,feel,levels,heavy.tuning);
+  setRig(rig,feel,levels,tuning);
   el('take-name').textContent=el('take-notes').textContent='';
   drawPlan();
 }

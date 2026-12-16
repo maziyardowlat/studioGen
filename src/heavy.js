@@ -25,6 +25,10 @@ export const LEVELS={rhythm:7,lead:7,bass:6,drums:6};
 export const SOUNDS={
   metal:{name:'High-gain metal',rig:RIG,feel:FEEL,levels:LEVELS,quiet:'sustain',
     build:[['chug','halftime',3],['drive','halftime',4],['gallop','double',4],['tremolo','double',5]]},
+  indie:{name:'Indie rock · warm and jangly',tuning:'E standard',quiet:'arpeggio',most:4,
+    rig:{gain:6,bass:4,mid:6,treble:6,presence:5,boost:false,tight:false,clean:true,fuzz:0,chorus:3,speed:3},
+    feel:{vibrato:3,slides:0,bends:0,delay:3,reverb:4},levels:{rhythm:6,lead:7,bass:6,drums:5},
+    build:[['arpeggio','halftime',2],['arpeggio','backbeat',3],['strum','backbeat',3],['strum','backbeat',4]]},
   chorus:{name:'Chorused clean · 80s ballad',quiet:'arpeggio',
     rig:{gain:3,bass:5,mid:5,treble:6,presence:5,boost:false,tight:false,clean:true,fuzz:0,chorus:7,speed:3},
     feel:{vibrato:4,slides:0,bends:0,delay:5,reverb:8},levels:{rhythm:6,lead:8,bass:6,drums:6},
