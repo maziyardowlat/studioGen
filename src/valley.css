@@ -492,3 +492,504 @@ main div {
   display: block;
   font-size: 14px;
 }
+
+/* Windward's album chart */
+#atlas,
+#add,
+#examples {
+  background: #f8ecc1;
+  color: #173632;
+}
+.running #atlas,
+#voyage[hidden] {
+  display: none;
+}
+#voyage {
+  margin-top: 12px;
+}
+#voyage > * {
+  margin: 0;
+  height: 38px;
+  padding: 0 14px;
+  background-color: #08202ab8;
+}
+#voyage [aria-pressed="true"] {
+  background: #f5d996;
+}
+body:has(#voyage:not([hidden])) h1 {
+  font-size: clamp(42px, 7vw, 112px);
+}
+#album {
+  width: min(1120px, 96vw);
+  max-height: 94svh;
+  padding: clamp(14px, 3vw, 36px);
+  color: #fcf6e0;
+  background: linear-gradient(145deg, #193f40, #09252c);
+  border-radius: 26px;
+}
+#album::backdrop {
+  background: #00172396;
+  backdrop-filter: blur(10px);
+}
+#album h2 {
+  font-size: clamp(30px, 4vw, 54px);
+  letter-spacing: -0.04em;
+}
+#album small,
+.north {
+  color: #efcf94;
+}
+#exit-map {
+  float: right;
+  width: 40px;
+  padding: 0;
+  font-size: 22px;
+}
+.atlas-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 260px;
+  align-items: center;
+  gap: 24px;
+}
+.ocean {
+  position: relative;
+  aspect-ratio: 1200/640;
+  border: 1px solid #b9ebda40;
+  border-radius: 20px;
+  overflow: hidden;
+  background: radial-gradient(
+    ellipse at 55% 30%,
+    #206363,
+    #0d3d48 65%,
+    #092b37
+  );
+}
+#chart {
+  position: absolute;
+  z-index: 0;
+  object-fit: fill;
+}
+.north {
+  position: absolute;
+  left: 5%;
+  top: 6%;
+  text-align: center;
+  font: 14px Georgia;
+}
+#ports button {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  padding: 0;
+  width: clamp(33px, 4vw, 48px);
+  height: auto;
+  aspect-ratio: 1;
+  color: #fff6d8;
+  background: #0e3139;
+  border: 2px solid;
+  box-shadow: 0 5px 18px #0018;
+}
+#ports button:hover,
+#ports [aria-current="true"] {
+  background: #ffe6a1;
+  color: #183e41;
+}
+#empty {
+  position: absolute;
+  inset: 38% 0 auto;
+  text-align: center;
+  font: clamp(18px, 2.5vw, 30px) Georgia;
+}
+#examples {
+  margin-top: 14px;
+}
+.pagination,
+.actions,
+#list > div {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.pagination {
+  justify-content: space-between;
+}
+#album button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+#list > div {
+  border-bottom: 1px solid #fff2;
+}
+#list button,
+.pagination button {
+  background: transparent;
+  backdrop-filter: none;
+  border: none;
+  border-radius: 8px;
+  padding: 0 8px;
+}
+#list button:first-child {
+  height: 56px;
+  flex: 1;
+  min-width: 0;
+  text-align: left;
+}
+#list button:last-child,
+.pagination button {
+  font-size: 20px;
+  width: 32px;
+  height: 32px;
+}
+#list button:hover,
+#list [aria-current="true"] {
+  background: #ffffff18;
+  color: #ffdc98;
+}
+#list span {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 12px;
+  font-weight: 400;
+  margin-top: 3px;
+  color: #b7d5cd;
+}
+.actions {
+  margin: 24px 0 12px;
+  flex-wrap: wrap;
+}
+#progress,
+#album .privacy {
+  font-size: 13px;
+  color: #c1d8cd;
+}
+@media (max-width: 800px) {
+  .atlas-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+  }
+  #manifest {
+    max-height: 27svh;
+    overflow: auto;
+  }
+  #album h2 {
+    margin-bottom: 12px;
+  }
+  #empty {
+    top: 28%;
+  }
+  .actions {
+    margin-top: 12px;
+  }
+}
+@media (max-width: 540px) {
+  header {
+    flex-wrap: wrap;
+  }
+  #full {
+    width: 30px;
+  }
+  header button {
+    padding-inline: 7px;
+  }
+  #voyage > * {
+    padding-inline: 9px;
+  }
+  #voyage {
+    gap: 5px;
+  }
+}
+
+#explore {
+  background: #ffe4a6;
+  color: #173633;
+}
+#sail {
+  position: fixed;
+  inset: 0;
+  margin: 0;
+  width: 100vw;
+  height: 100dvh;
+  max-width: none;
+  max-height: none;
+  background: #153747;
+  color: #fff7d9;
+  border: 0;
+  border-radius: 0;
+  padding: 0;
+  overflow: hidden;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: none;
+}
+#sea {
+  position: absolute;
+  z-index: 0;
+  object-fit: fill;
+  touch-action: none;
+  cursor: crosshair;
+}
+#logbook,
+#helm {
+  position: absolute;
+  left: 0;
+  right: 0;
+  text-shadow: 0 1px 6px #02161f;
+  pointer-events: none;
+}
+#logbook {
+  top: 0;
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  padding: max(16px, env(safe-area-inset-top)) 3vw 45px;
+  gap: 8px;
+  background: linear-gradient(#021722ae, transparent);
+}
+#logbook div {
+  text-align: center;
+  min-width: 0;
+}
+#isle {
+  display: block;
+  font: clamp(23px, 3vw, 40px) Georgia;
+  letter-spacing: -0.04em;
+}
+#found {
+  font: 600 12px system-ui;
+  color: #ffedb9;
+}
+#sail button {
+  pointer-events: auto;
+  background: #112f3ec9;
+  min-width: 76px;
+  touch-action: manipulation;
+}
+#helm {
+  bottom: 0;
+  text-align: center;
+  padding: 38px 10px max(18px, env(safe-area-inset-bottom));
+  background: linear-gradient(transparent, #001724da);
+}
+#bearing {
+  font-weight: 600;
+  font-size: 15px;
+}
+#sail #discover {
+  margin-top: 10px;
+  background: #fbe4a5;
+  color: #163138;
+  height: 46px;
+  max-width: 100%;
+}
+#discover:disabled {
+  display: none;
+}
+#steer {
+  margin-top: 10px;
+  font-size: 13px;
+}
+@media (pointer: coarse), (max-width: 650px) {
+  #steer {
+    font-size: 12px;
+  }
+  #logbook {
+    padding-inline: 10px;
+  }
+  #bearing {
+    font-size: 13px;
+  }
+}
+#sail #recruit {
+  margin: 10px 0 0 6px;
+  height: 46px;
+  border-color: #86e4d1;
+}
+#sail #recruit[aria-pressed="true"] {
+  background: #9fffe3;
+  color: #163138;
+}
+@media (max-height: 500px) {
+  #helm {
+    padding-bottom: 6px;
+  }
+  #steer {
+    display: none;
+  }
+  #logbook {
+    padding-top: 6px;
+  }
+}
+#amber {
+  background: linear-gradient(110deg, #ffda80, #ffb78a);
+  color: #34203d;
+}
+#story {
+  font: clamp(17px, 2.2vw, 26px)/1.22 Georgia;
+  max-width: 610px;
+  margin: 0 auto 12px;
+  text-wrap: balance;
+  color: #ffebb8;
+}
+#choices {
+  margin: 0 auto 9px;
+}
+#choices button {
+  font-size: 13px;
+  height: 36px;
+}
+#choices [aria-pressed="true"] {
+  color: #193337;
+  background: #96f6d7;
+}
+#sail button:disabled {
+  opacity: 0.45;
+}
+@media (max-height: 500px) {
+  #story {
+    font-size: 14px;
+    margin-bottom: 3px;
+  }
+  #choices {
+    margin-bottom: 3px;
+  }
+}
+#sail #listen[hidden] {
+  display: block;
+  visibility: hidden;
+}
+#choices:not([hidden]) {
+  display: flex;
+  justify-content: center;
+  gap: 6px;
+}
+#sail .voyage-actions {
+  position: relative;
+}
+#sail #reset-voyage {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  font-size: 12px;
+  height: 30px;
+  padding: 0 10px;
+  white-space: nowrap;
+}
+#sail #world-control:not([hidden]) {
+  top: calc(107px + env(safe-area-inset-top));
+}
+@media (max-height: 500px) {
+  #sail #world-control:not([hidden]) {
+    top: 90px;
+  }
+}
+@media (max-width: 480px) {
+  #sail #isle {
+    font-size: 19px;
+  }
+  #sail #choices button {
+    padding-inline: 8px;
+  }
+}
+#world-control:not([hidden]) {
+  position: absolute;
+  left: 3vw;
+  top: 86px;
+  display: grid;
+  gap: 9px;
+  padding: 9px 13px;
+  background: #082536bf;
+  color: #ffebbd;
+  border: 1px solid #ffeaba47;
+  border-radius: 22px;
+  font-size: 13px;
+}
+#world-control[hidden] {
+  display: none;
+}
+#world-control input {
+  width: 100px;
+  accent-color: #ffe4a6;
+  margin: 0;
+  touch-action: none;
+}
+@media (max-width: 520px) {
+  #world-control input {
+    width: 80px;
+  }
+  #world-control:not([hidden]) {
+    top: 80px;
+  }
+}
+
+#world-control label {
+  display: flex;
+  justify-content: space-between;
+  margin: 0;
+  gap: 10px;
+}
+@media (max-height: 460px) {
+  #world-control:not([hidden]) {
+    top: 59px;
+    padding: 5px 10px;
+    gap: 4px;
+  }
+}
+#generate-world,
+.enter-world {
+  background: #b8f5df;
+  color: #0e3734;
+}
+#generate-world {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#generate-world:hover,
+.enter-world:hover {
+  background: #d7fff2;
+}
+#album #list button:first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#passage {
+  display: block;
+  font: 500 clamp(22px, 3vw, 34px) Georgia;
+  color: #ffdc91;
+  margin-bottom: 6px;
+}
+#sail.listening #story {
+  font: 500 clamp(14px, 1.4vw, 18px)/1.4 system-ui;
+  color: #fff9e5;
+  max-width: 640px;
+}
+#sail.listening #helm {
+  background: linear-gradient(transparent, #001c27ec 30%, #001921);
+}
+#sail.listening #bearing {
+  color: #a8e7dc;
+}
+#sail.listening #steer {
+  color: #c0d9d4;
+}
+#sail.listening #recruit {
+  color: #e7fff8;
+}
+@media (max-height: 500px) {
+  #sail.listening #helm {
+    padding-top: 16px;
+  }
+  #sail.listening #story {
+    font-size: 13px;
+    margin-bottom: 3px;
+  }
+}
+/* Leave the illustrated shoreline visible below the studio controls. */
+@media (min-width: 1050px) and (min-height: 660px) {
+  body:has(#generate-world:not([hidden])) main {
+    margin-top: clamp(19px, 4vh, 78px);
+  }
+  body:has(#generate-world:not([hidden])) main p {
+    margin-bottom: 15px;
+  }
+}

@@ -1,3 +1,4 @@
+import { world } from "../server/world.js";
 import { compose as composeValley } from '../server/valley-compose.js';
 import { helium } from '../server/helium.js';
 import { stationToken } from '../server/station-token.js';
@@ -36,7 +37,7 @@ const server = createServer(async (req, res) => {
     const url = new URL(req.url, 'http://' + host);
     if(url.pathname==='/api/identify') return await identify(req,res,process.env);
     if(url.pathname.startsWith('/api/')){
-      let body='';for await(const chunk of req){body+=chunk;if(body.length>(url.pathname==='/api/valley-compose'?13100000:url.pathname==='/api/compose'?48000:url.pathname==='/api/arrange'?48000:url.pathname==='/api/producer'?12000:4000)){res.writeHead(413);res.end('Request too large');return;}}
+      let body='';for await(const chunk of req){body+=chunk;if(body.length>(['/api/world','/api/valley-compose'].includes(url.pathname)?13100000:url.pathname==='/api/compose'?48000:url.pathname==='/api/arrange'?48000:url.pathname==='/api/producer'?12000:4000)){res.writeHead(413);res.end('Request too large');return;}}
       const controller=new AbortController();
       res.once('close',()=>{ if(!res.writableEnded) controller.abort(); });
       const request=new Request(url,{signal:controller.signal,method:req.method,headers:req.headers,...(req.method==='POST'?{body}: {})});
@@ -46,7 +47,7 @@ const server = createServer(async (req, res) => {
         res.writeHead(response.status,Object.fromEntries(response.headers));res.end(Buffer.from(await response.arrayBuffer()));return;
       }
       // INVITE_CODES is optional here: set it in .env to try the invite-code flow on localhost.
-      const handler=url.pathname==='/api/valley-compose'?composeValley:url.pathname==='/api/helium'?helium:url.pathname==='/api/station-token'?stationToken:url.pathname==='/api/arrange'?arrange:url.pathname==='/api/producer'?produce:url.pathname==='/api/compose'?compose:handleArtworkRequest;
+      const handler=url.pathname==='/api/world'?world:url.pathname==='/api/valley-compose'?composeValley:url.pathname==='/api/helium'?helium:url.pathname==='/api/station-token'?stationToken:url.pathname==='/api/arrange'?arrange:url.pathname==='/api/producer'?produce:url.pathname==='/api/compose'?compose:handleArtworkRequest;
       const response=await handler(request,{GEMINI_API_KEY:process.env.GEMINI_API_KEY,OPENAI_API_KEY:process.env.OPENAI_API_KEY,INVITE_CODES:process.env.INVITE_CODES});
       res.writeHead(response.status,Object.fromEntries(response.headers));
       for await(const chunk of response.body)res.write(chunk);

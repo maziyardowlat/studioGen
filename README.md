@@ -12,6 +12,52 @@ npm run dev
 
 Open http://localhost:5173 in Chrome. Choose **Watch the demo** for a 42-second performance with clean, wobbling and heavy sections, or **Start microphone** and allow input access. Pick **Living sky** under the stage to have the same playing change the weather over a still backdrop.
 
+## Windward playable album
+
+Run `npm run dev`, open [Living Studio](http://localhost:5173/valley.html), then select **World map → Add recordings**. Select several audio files or videos with browser-decodable audio, including supported MOV files. An empty album offers two short synthesized examples. **Import song** still opens a single temporary recording outside the album.
+
+Each recording gets an island. Detected pitches shape the skyline. Note density and register help select a climate, with different climates assigned to similar recordings while unused ones remain. Six islands fit on one chart. Choose an island or use the arrows to browse silently. Press **Play song** to loop it or choose **Play album** to travel through all tracks in import order once. The boat follows playback. Opening the map ends the tour. Returning from a voyage or Meadow Run stops playback. **Mixer → Return to Windward** restores the original studio.
+
+Try nylon arpeggios, steel strumming or a clean electric solo. **Chorus** adds a modulated delay to guitar channels. It leaves the imported recording dry. Sampled instruments may load from the network and have a synth fallback. **Compose** suggests a direction for the destination. **Local only** builds a preview on the device. **Send to Helium** shares the recording and instructions with Google and can incur charges. The local development server supports these AI routes. Generating the world requires no API key.
+
+The album saves decoded audio, detected events and island details in IndexedDB for this browser profile and origin. Use the same browser, hostname and port to return. Stereo audio at 48 kHz uses about 23 MB per minute. Keep the originals since clearing browser data removes the album. The × next to a track removes its local copy after confirmation. Mix and arrangement edits reset when changing islands. Record a take to keep a performance in Gallery.
+
+### Explore an island
+
+Choose a recording on the world map or use **Import song**, then **Explore island**. The boat starts south of a lighthouse. Use WASD, the arrow keys, or tap the water to sail. Drag to change course. Reefs block movement, so steer around them. The inset chart points north. White marks the boat, gold marks undiscovered buoys and mint marks visited ones. The arrow gives a direct bearing, even when an island is in the way.
+
+At a buoy press **E** or tap **Discover** to hear your own performance from just before the highlighted note. The first third features a high note, the middle a long note and the last a low note. These are estimates from local analysis. Sections without clear notes use time markers. At a discovered buoy, press **F** or tap the instrument button to toggle a lead, brushed drums or bass. Return to the lighthouse after finding all three to toggle strings with **E**. Without detected notes the lighthouse restarts the original recording instead.
+
+**Pause** holds the music while you explore. **Esc** or **Studio** takes the current mix back to Windward. Exploration switches continuous album playback to looping the selected performance. Discovery progress stays in local browser storage when available, separately for temporary imports and album entries. Each visit starts at the lighthouse. Use **Reset voyage** at any time to clear this voyage’s discoveries and restart at the beginning.
+
+### Generate a world with Helium
+
+The hosted version includes the Sunlit Shallows chart. Import the original matching video to open it. The recording stays on your device. New world generation runs locally through the studio server.
+
+Start the local studio with `node scripts/server.mjs` and open Windward on localhost. Import a song or select an album track, then choose **Generate world**. Add an optional direction and confirm with **Generate with Helium · Paid**. This sends a 16 kHz mono copy (2 seconds to 5 minutes) and your direction to Google once. The video stays local. Generation needs `GEMINI_API_KEY` in the server environment or local `.env`.
+
+Choose Guitar, Piano, Other or Auto before generation. Helium chooses a coastline, climate, colors, a final visual effect and two to five musical landmarks. The listening notes and timestamps are estimates. Audio cannot establish exact fingering.
+
+The mix softens on approach. At a new landmark, an excerpt plays by itself and a note explains the sound. Press **E** or tap **Hear passage** to replay. **0.75×** lowers the pitch as it slows playback. Sail away or end the clip to resume. Older saved worlds offer a paid **Add listening landmarks** upgrade and keep the original voyage accessible.
+
+Select the title and **Explore world** to replay for free. Saved plans live in the ignored `.artifacts/worlds/` folder, keyed by file contents. Keep the original file and this folder. Re-encoding produces a different ID. Older album entries use their stored audio as the ID, so reimport the original before generating if you want to share a world with direct imports.
+
+### Amber Drift Lagoon
+
+In Living Studio, use **Import song** or select an album island, then choose **Amber Drift Lagoon**. This adventure uses the saved Helium design for IMG_4572.mov. It makes no AI requests. The original recording is supplied locally by the player. Other tracks use the same story with proportionally scaled cues.
+
+**Piano** adjusts the imported recording alone and resets to the studio mix when you exit. **World** controls the quest instruments, spatial landmark calls, wildlife, interaction sounds and lighthouse score independently of your recording. **Water** trims surf, wind and wake together and starts at 16%. Set Water to zero to keep the birds and music without the water sounds. Generated worlds share these controls. The local mixer estimates the recording’s loudness in quarter-second windows and reduces the accompaniment in quieter passages.
+
+Steer with arrows, WASD or by tapping the water. Follow the gold dots in any order. At each landmark press **E** or use its action button to replay the passage and activate its effect. Use **F** or the second button to toggle that effect.
+
+| Landmark | Original cue | Effect |
+| --- | --- | --- |
+| The Slipstream Arch | 0:02 | Unfurl a brass sail for strings and apricot light |
+| Sunken Bell Buoy | 0:10 | Drop anchor briefly, sound the bell and add brushes and bass |
+| Sea-Glass Shoals | 0:18 | Release a lantern for fireflies and a flute lead |
+
+After all three visits, sail to the central lighthouse. Choose which effects to keep and select **Light the beacon**. The last passage starts at 0:22 and the beacon responds at 0:24. All three effects give dawn-gold. Otherwise the bell gives teal and the remaining combinations give amber. **Remix ending** returns to the lighthouse choices. **Reset voyage** clears this adventure’s discoveries and starts again. **Studio** restores the previous studio arrangement. This quest has its own saved progress, separate from Explore island.
+
 ## How playing becomes paint
 
 - **Each note starts a stroke.** Low notes land to the left and high notes to the right. Among candidate spots the emptiest wins, so strokes spread across the paper.

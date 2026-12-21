@@ -15,6 +15,7 @@
           <path d="M4 12v8m6-14v20m6-24v28m6-23v18m6-13v8" /></svg
         >formant.</a
       ><small>Living studio</small>
+      <button id="atlas">World map</button>
       <button id="record" title="Record the screen with studio music only">
         <i></i> Record</button
       ><button id="library">Gallery</button
@@ -34,8 +35,22 @@
         <button id="play">▶ &nbsp; Play score</button
         ><button id="import">＋ Import song</button
         ><button hidden id="compose">✦ Compose</button
-        ><button id="run">♫ Meadow run</button
-        ><input hidden type="file" accept="audio/*" id="file" />
+        ><button hidden id="generate-world">✦ Generate world</button>
+        <button hidden id="amber">✦ Amber Drift Lagoon</button>
+        <button hidden id="explore">⚓ Explore island</button>
+        <button id="run">♫ Meadow run</button
+        ><input hidden type="file" accept="audio/*,video/*,.mov" id="file" />
+      </div>
+      <div id="voyage" hidden>
+        <button id="prev" aria-label="Previous island">←</button>
+        <button id="next" aria-label="Next island">→</button>
+        <select id="guitar" aria-label="Guitar accompaniment">
+          <option value="">Guitar · Off</option>
+          <option value="nylon">Nylon · Arpeggio</option>
+          <option value="steel">Steel · Strum</option>
+          <option value="electric">Electric · Solo</option>
+        </select>
+        <button id="pedal" aria-pressed="false">Chorus</button>
       </div>
     </main>
     <footer>
@@ -81,6 +96,112 @@
     <dialog>
       <button id="close" aria-label="Close">×</button>
       <article></article>
+    </dialog>
+    <dialog id="album" aria-labelledby="album-title">
+      <button id="exit-map" aria-label="Close map">×</button>
+      <small>Windward &nbsp; / &nbsp; Playable album</small>
+      <h2 id="album-title">The archipelago</h2>
+      <div class="atlas-grid">
+        <div class="ocean">
+          <canvas
+            width="1200"
+            height="640"
+            id="chart"
+            aria-hidden="true"
+          ></canvas>
+          <div id="ports"></div>
+          <span class="north">N<br />✧</span>
+          <div id="empty">
+            Your first island awaits.<br /><button id="examples">
+              Try two sample pieces
+            </button>
+          </div>
+        </div>
+        <div id="manifest">
+          <div class="pagination">
+            <button id="back" aria-label="Previous map">‹</button
+            ><small id="page"></small
+            ><button id="forward" aria-label="Next map">›</button>
+          </div>
+          <div id="list"></div>
+        </div>
+      </div>
+      <div class="actions">
+        <button id="add">＋ Add recordings</button>
+        <input
+          hidden
+          multiple
+          type="file"
+          id="batch"
+          accept="audio/*,video/*,.mov"
+        />
+        <button id="tour">▶ Play album</button>
+        <span id="progress" role="status"></span>
+      </div>
+      <div class="privacy">
+        Imports stay in this browser. Optional Helium features in Compose and
+        Generate world can send audio to Google. Keep your originals.
+      </div>
+    </dialog>
+    <dialog id="sail" aria-label="Explore island">
+      <canvas
+        id="sea"
+        aria-label="Steer by dragging, tapping a destination, or using arrows or WASD"
+      ></canvas>
+      <div id="logbook">
+        <div class="voyage-actions">
+          <button id="dock">← Studio</button>
+          <button id="reset-voyage">↻ Reset voyage</button>
+        </div>
+        <div><strong id="isle"></strong><span id="found"></span></div>
+        <button id="listen">Pause</button>
+      </div>
+      <div id="world-control" hidden>
+        <label
+          ><span id="recording-label">Piano</span>
+          <input
+            type="range"
+            id="piano-level"
+            min="0"
+            max="100"
+            value="85"
+            aria-label="Original recording volume"
+          />
+        </label>
+        <label
+          >World
+          <input
+            type="range"
+            id="world-level"
+            min="0"
+            max="100"
+            value="70"
+            aria-label="World volume, independent of recording"
+          />
+        </label>
+        <label
+          >Water<input
+            type="range"
+            id="water-level"
+            min="0"
+            max="100"
+            value="16"
+            aria-label="Water and wind volume"
+        /></label>
+      </div>
+      <div id="helm">
+        <div id="story" hidden></div>
+        <div id="choices" hidden aria-label="Lighthouse mix">
+          <button>Brass sail</button><button>Tide bell</button
+          ><button>Lantern</button>
+        </div>
+        <div id="bearing" role="status"></div>
+        <button id="discover"></button>
+        <button id="recruit" hidden></button>
+        <div id="steer">
+          WASD / arrows or tap the water · E to interact · Esc to leave
+        </div>
+      </div>
     </dialog>
   </body>
 </html>

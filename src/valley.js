@@ -1,3 +1,7 @@
+import { worldUI, recordingId } from "./world.js";
+import { explore } from "./explore.js";
+import { destination } from "./archipelago.js";
+import { album } from "./album.js";
 import {
   catalog,
   programs,
@@ -26,6 +30,20 @@ const s = { ...defaults },
   history = [];
 let band, live, voice, stopTake, songName, tracker, camera, screenTrack;
 landscape(canvas, s, () => band);
+const atlas = album({
+  init,
+  install,
+  edit,
+  play,
+  report,
+  home: restoreWindward,
+});
+const selectWorld = worldUI({
+  panel,
+  dialog,
+  sail: (plan) => sail(true, plan),
+  refresh: atlas.nameWorld,
+});
 function init() {
   if (!band) {
     band = new Band(s);
@@ -62,9 +80,10 @@ function studioState() {
     duration: Math.round(band.buffers.song.duration),
   };
 }
-function play(on) {
+function play(on, offset = 0) {
   if (!!band?.running === on) return;
-  init().play(on);
+  init().play(on, offset);
+  atlas.transport(on, band);
   $("#play").textContent = on
     ? "Ⅱ   Stop"
     : band.events
@@ -73,6 +92,7 @@ function play(on) {
 }
 function render() {
   band?.update();
+  atlas.sync(s);
   $("#light").value = s.light;
   $("#play").textContent = band?.running
     ? "Ⅱ   Stop"
@@ -109,7 +129,10 @@ function render() {
           ? "Sampled"
           : "";
   }
-  $("#compose").hidden = !band?.events;
+  $("#amber").hidden =
+    $("#explore").hidden =
+    $("#compose").hidden =
+      !band?.events;
   $("#track").textContent = band?.events
     ? songName +
       (band.events !== band.initialScore
@@ -253,9 +276,8 @@ function edit(args) {
   }
   if (!visualOnly && typeof args.play === "boolean") play(args.play);
   else if (
-    parts.some((k) => changes[k] > 0) ||
-    changes.chords ||
-    changes.melody
+    !band?.events &&
+    (parts.some((k) => changes[k] > 0) || changes.chords || changes.melody)
   )
     play(true);
   render();
@@ -579,22 +601,26 @@ $("#mix").onclick = () => {
   reset.textContent = band?.events ? "Return to Windward" : "Restore score";
   reset.onclick = () => {
     if (band?.events) {
-      play(false);
-      cancelComposition();
-      delete band.events;
-      delete band.detected;
-      band.tuning = 0;
-      delete band.buffers.song;
-      history.length = 0;
-      Object.assign(s, defaults);
-      play(true);
-      render();
-      report("Windward score restored");
+      restoreWindward();
     } else edit({ reset: true });
     dialog.close();
   };
   article.append(reset);
 };
+function restoreWindward() {
+  selectWorld();
+  atlas.clear(band);
+  play(false);
+  cancelComposition();
+  delete band.events;
+  delete band.detected;
+  band.tuning = 0;
+  delete band.buffers.song;
+  history.length = 0;
+  Object.assign(s, defaults);
+  render();
+  report("Windward score restored");
+}
 let pending = null;
 const composeButton = $("#compose");
 function cancelComposition() {
@@ -653,12 +679,13 @@ composeButton.onclick = () => {
       "Stopped waiting for Helium. Undo restores the previous arrangement.",
     );
   }
+  atlas.loop(band);
   const buffer = band.buffers.song,
     detected = band.detected;
   const article = panel(
     "Compose around my song",
     `
- <p>Compose replaces the band. A paused song starts when Helium finishes. To add a single instrument, use chat or voice.</p>
+ <p>Compose replaces the band. Press Play to listen when ready. To add a single instrument, use chat or voice.</p>
  <label>Original song<input id="original-title" maxlength="90" placeholder="The Path of the Wind"></label>
  <label>Artist<input id="original-artist" maxlength="70" placeholder="Joe Hisaishi"></label>
  <p>Optional context for Helium. Your recording sets the key and timing.</p>
@@ -674,6 +701,7 @@ composeButton.onclick = () => {
   const field = article.querySelector("textarea");
   field.value =
     $("#prompt").value.trim() ||
+    atlas.direction() ||
     "Write warm string harmonies, a sparse moving bass and a flute-like answering melody in the gaps.";
   const submit = async (remote) => {
     const text = field.value.trim();
@@ -688,7 +716,6 @@ composeButton.onclick = () => {
         remember();
         applyArrangement(saved, null, text);
       }
-      play(true);
       return showScore(saved, true);
     }
     const draft = remote && !band.running ? [] : sketch(detected, text);
@@ -696,7 +723,6 @@ composeButton.onclick = () => {
       previews.add(draft);
       remember();
       applyArrangement(draft, null, text);
-      play(true);
     }
     if (!remote)
       return report(
@@ -708,7 +734,7 @@ composeButton.onclick = () => {
     const controller = (pending = new AbortController());
     composeButton.textContent = "Cancel Helium";
     report(
-      (draft.length ? "Local preview playing · " : "") +
+      (draft.length ? "Local preview ready · " : "") +
         "Helium is writing parts…",
     );
     try {
@@ -722,7 +748,7 @@ composeButton.onclick = () => {
       if (pending !== controller || buffer !== band.buffers.song) return;
       if (!draft.length || band.events !== draft) remember();
       applyArrangement(events, mix, text);
-      if (!draft.length) play(true);
+
       showScore(events);
     } catch (error) {
       if (pending === controller)
@@ -737,6 +763,30 @@ composeButton.onclick = () => {
   $("#send-score").onclick = () => submit(true);
   $("#preview-score").onclick = () => submit(false);
 };
+function install(buffer, { notes: events, beats, cents }, title, id) {
+  selectWorld(buffer, id);
+  const b = init();
+  atlas.clear(b);
+  lastInstrument = undefined;
+  events.beats = beats;
+  b.tuning = cents;
+  play(false);
+  cancelComposition();
+  b.buffers.song = buffer;
+  b.reference = {};
+  b.detected = events;
+  b.events = sketch(events, "", ["keys", "lead", "strings", "drums", "bass"]);
+  b.initialScore = b.events;
+  songName = title.slice(0, 44);
+  history.length = 0;
+  Object.assign(s, importMix, {
+    filter: defaults.filter,
+    riff: [],
+    melody: [],
+    chords: "",
+  });
+  render();
+}
 $("#import").onclick = () => $("#file").click();
 $("#file").onchange = async (e) => {
   const file = e.target.files[0];
@@ -744,40 +794,24 @@ $("#file").onchange = async (e) => {
   e.target.value = "";
   try {
     const b = init();
-    $("#import").disabled = true;
+    $("#atlas").disabled = $("#import").disabled = true;
     lastInstrument = undefined;
     play(false);
     cancelComposition();
     report("Listening for notes and timing on this device…");
-    const buffer = await b.c.decodeAudioData(await file.arrayBuffer());
-    const { notes: events, beats, cents } = await analyze(buffer);
-    events.beats = beats;
-    b.tuning = cents;
-    play(false);
-    cancelComposition();
-    b.buffers.song = buffer;
-    b.reference = {};
-    b.detected = events;
-    b.events = sketch(events, "", ["keys", "lead", "strings", "drums", "bass"]);
-    b.initialScore = b.events;
-    songName = file.name.slice(0, 44);
-    history.length = 0;
-    Object.assign(s, importMix, {
-      filter: defaults.filter,
-      riff: [],
-      melody: [],
-      chords: "",
-    });
-    render();
+    const bytes = await file.arrayBuffer();
+    const id = await recordingId(bytes);
+    const buffer = await b.c.decodeAudioData(bytes);
+    install(buffer, await analyze(buffer), file.name, id);
     report(
-      events.length
+      b.detected.length
         ? "Ready · Compose a full score, or type or say “add saxophone”."
         : "Ready · No clear notes detected. Try Compose or Play song.",
     );
   } catch {
     report("Could not decode or analyze this file. Try an MP3 or WAV.");
   } finally {
-    $("#import").disabled = false;
+    $("#atlas").disabled = $("#import").disabled = false;
   }
 };
 $("#jam").onclick = async () => {
@@ -1031,7 +1065,7 @@ document.onfullscreenchange = () => {
   if (!document.fullscreenElement) exit();
 };
 document.onkeydown = (e) => {
-  if (e.key === "Escape") exit();
+  if (e.key === "Escape" && !$("#sail").open) exit();
 };
 window.addEventListener("pagehide", () => {
   screenTrack?.stop();
@@ -1041,6 +1075,32 @@ window.addEventListener("pagehide", () => {
   if (band?.stream) band.disconnect();
 });
 
+$("#explore").onclick = () => sail(false);
+$("#amber").onclick = () => sail(true);
+function sail(amber, plan) {
+  if (amber && pending)
+    return report(
+      "Finish or cancel the current composition before starting a voyage.",
+    );
+  const b = init();
+  atlas.loop(b);
+  const track = atlas.track();
+  const world =
+    track?.world ?? destination(b.detected, b.buffers.song.duration);
+  if (!s.song && !amber) edit({ song: 85 });
+  play(true);
+  explore(b, world, track?.id, songName, play, edit, amber, plan);
+  $("#sail").addEventListener(
+    "close",
+    () => {
+      play(false);
+      render();
+      report("Back in the studio · Press Play to listen.");
+    },
+    { once: true },
+  );
+}
+
 import { meadow } from "./valley-run.js";
 $("#run").onclick = () => {
   const b = init();
@@ -1048,6 +1108,7 @@ $("#run").onclick = () => {
     return report("No clear notes for the run. Try a different song.");
   play(true);
   let guest;
+  atlas.loop(b);
   meadow(
     b,
     (id, name) => {
@@ -1059,6 +1120,9 @@ $("#run").onclick = () => {
       else if (guest !== id) guest = null;
       return s[id] ? name + " joins the run" : "No clear notes for " + name;
     },
-    () => report("Back in the studio · Your arrangement is still playing"),
+    () => {
+      play(false);
+      report("Back in the studio · Press Play to listen.");
+    },
   );
 };

@@ -1,3 +1,4 @@
+import { boat } from "./archipelago.js";
 export function landscape(canvas, s, getBand) {
   const g = canvas.getContext("2d"),
     img = new Image();
@@ -9,14 +10,16 @@ export function landscape(canvas, s, getBand) {
     Math.random() * 900,
     Math.random() * 3 + 1,
   ]);
+  const sailing = document.getElementById("sail");
   const bins = new Uint8Array(1024);
   let travel = 0,
     last = 0,
     level = 0;
   function frame(time) {
     requestAnimationFrame(frame);
-    if (!img.naturalWidth) return;
+    if (sailing?.open) return;
     const band = getBand();
+    if (!band?.island && !img.naturalWidth) return;
     band?.meter.getByteFrequencyData(bins);
     const peak = (i, n) => Math.max(...bins.subarray(i, i + n)) / 255;
     const low = peak(1, 6),
@@ -27,7 +30,7 @@ export function landscape(canvas, s, getBand) {
     last = time;
     const w = 1600,
       h = 900;
-    g.drawImage(img, 0, 0, w, h);
+    g.drawImage(band?.island || img, 0, 0, w, h);
     g.fillStyle =
       s.light === "night"
         ? "#0c134ead"
@@ -99,6 +102,7 @@ export function landscape(canvas, s, getBand) {
       }
     }
     g.globalCompositeOperation = "source-over";
+    if (band?.island && band.running) boat(g,band,time);
   }
   requestAnimationFrame(frame);
 }

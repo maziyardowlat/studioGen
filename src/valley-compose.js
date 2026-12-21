@@ -1,6 +1,6 @@
 import { recognize, pattern, extraParts } from "./instruments.js";
 // Send a mono listening copy. Never replace the user's playback buffer.
-async function encode(buffer) {
+export async function encode(buffer) {
   const rate = 16000;
   const ctx = new OfflineAudioContext(
     1,

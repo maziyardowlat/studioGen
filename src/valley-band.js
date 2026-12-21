@@ -102,6 +102,28 @@ export class Band {
     for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
     this.update();
   }
+  // One parallel, modulated delay bus, shared only by guitar voices.
+  setChorus(on) {
+    this.chorusOn = on;
+    this.wet?.gain.setTargetAtTime(on ? 0.42 : 0, this.c.currentTime, 0.025);
+  }
+  guitarBus() {
+    if (!this.chorus) {
+      const c = this.c;
+      this.chorus = c.createDelay(0.05);
+      this.chorus.delayTime.value = 0.019;
+      const depth = c.createGain(),
+        lfo = c.createOscillator();
+      lfo.frequency.value = 0.78;
+      depth.gain.value = 0.004;
+      lfo.connect(depth).connect(this.chorus.delayTime);
+      lfo.start();
+      this.wet = c.createGain();
+      this.wet.gain.value = this.chorusOn ? 0.42 : 0;
+      this.chorus.connect(this.wet).connect(this.master);
+    }
+    return this.chorus;
+  }
   channel(k) {
     if (this.channels[k]) return this.channels[k];
     const c = this.c;
@@ -114,6 +136,7 @@ export class Band {
       return g;
     }
     g.connect(pan).connect(this.master);
+    if (programs.get(k)?.family === "Guitar") pan.connect(this.guitarBus());
     const send = (this.sends[k] = c.createGain());
     send.gain.value = ["lead", "keys"].includes(k) ? 1 : 0;
     g.connect(send).connect(this.delay);
@@ -137,7 +160,11 @@ export class Band {
     this.activePrograms = extraParts.filter((k) => this.s[k] > 0);
     for (const k of parts) {
       if (!this.s[k] && !this.channels[k]) continue;
-      this.channel(k).gain.setTargetAtTime(this.s[k] / 100, t, 0.035);
+      this.channel(k).gain.setTargetAtTime(
+        this.s[k] / 100,
+        t,
+        this.amber && k === "strings" ? 0.32 : 0.035,
+      );
       if (this.s[k] && programs.has(k)) this.load(k);
       if (this.s[k]) this.onChannel?.(k, this.channels[k]);
     }
@@ -155,16 +182,17 @@ export class Band {
     );
     this.progression = parseChords(this.s.chords);
   }
-  play(on) {
+  play(on, offset = 0) {
     this.running = on;
     if (on) {
       this.c.resume();
       this.step = 0;
       this.next = this.c.currentTime + 0.04;
-      this.startTime = this.cycleStart = this.next;
+      this.startTime = this.cycleStart = this.next - offset;
       this.cursor = 0;
       this.master.gain.setTargetAtTime(1, this.c.currentTime, 0.03);
-      for (const k of Object.keys(this.buffers)) this.startSample(k, this.next);
+      for (const k of Object.keys(this.buffers))
+        this.startSample(k, this.next, k === "song" ? offset : 0);
       this.timer = setInterval(() => this.tick(), 25);
     } else {
       clearInterval(this.timer);
@@ -175,13 +203,13 @@ export class Band {
       this.sources = {};
     }
   }
-  startSample(k, when = 0) {
+  startSample(k, when = 0, offset = 0) {
     this.sources[k]?.stop();
     const src = (this.sources[k] = this.c.createBufferSource());
     src.buffer = this.buffers[k];
     src.loop = true;
     src.connect(this.channels[k]);
-    src.start(when);
+    src.start(when, offset);
   }
   note(k, midi, t, d, v, wave = "sine", attack = 0.012) {
     if (!this.s[k]) return;
@@ -202,7 +230,27 @@ export class Band {
       o.buffer = this.noise;
     } else {
       if (sax) o.setPeriodicWave(this.reed);
-      else o.type = program ? "triangle" : wave;
+      else if (this.amber && (k === "lead" || k === "bass")) {
+        const flute = k === "lead";
+        const harmonics = flute
+          ? [0, 1, 0.15, 0.06, 0.015]
+          : [0, 1, 0.58, 0.34, 0.17, 0.09];
+        const waves = (this.amberWaves ??= {});
+        o.setPeriodicWave(
+          (waves[k] ??= c.createPeriodicWave(
+            new Float32Array(harmonics.length),
+            Float32Array.from(harmonics),
+          )),
+        );
+        if (flute) {
+          attack = Math.min(0.08, d * 0.28);
+          o.frequency.setValueAtTime(440 * 2 ** ((midi - 69) / 12) * 0.993, t);
+          o.frequency.linearRampToValueAtTime(
+            440 * 2 ** ((midi - 69) / 12),
+            t + attack,
+          );
+        }
+      } else o.type = program ? "triangle" : wave;
       o.frequency.value = 440 * 2 ** ((midi - 69) / 12);
       if (k === "drums") o.frequency.exponentialRampToValueAtTime(44, t + 0.12);
     }
@@ -234,6 +282,10 @@ export class Band {
           ),
       );
       g.gain.linearRampToValueAtTime(peak * 0.8, t + d * 0.8);
+    } else if (this.amber && (k === "strings" || k === "lead")) {
+      // Hold the body of each bowed or blown note before the release.
+      g.gain.linearRampToValueAtTime(v, t + Math.min(attack, d * 0.3));
+      g.gain.linearRampToValueAtTime(v * 0.74, t + d * 0.68);
     } else g.gain.linearRampToValueAtTime(v, t + attack);
     g.gain.exponentialRampToValueAtTime(0.0001, t + d);
     if (brush && !midi) {
