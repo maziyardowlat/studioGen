@@ -11,7 +11,7 @@ export function createWorker(handleArtworkRequest, assets) {
       if(url.pathname.startsWith('/api/'))return handleArtworkRequest(request,{...env,REQUIRE_INVITE:true});
       const asset=assets[url.pathname==='/'?'/index.html':url.pathname];
       if(!asset)return new Response('Not found',{status:404});
-      return new Response(asset.body,{headers:{'Content-Type':asset.type,'X-Content-Type-Options':'nosniff','Cache-Control':'no-cache'}});
+      return new Response(asset.base64 ? Uint8Array.from(atob(asset.body), c => c.charCodeAt(0)) : asset.body,{headers:{'Content-Type':asset.type,'X-Content-Type-Options':'nosniff','Cache-Control':'no-cache'}});
     }
   };
 }

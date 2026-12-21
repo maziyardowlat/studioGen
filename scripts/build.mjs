@@ -8,6 +8,8 @@ assets['/compose.html']={type:'text/html',body:await readFile('compose.html','ut
 assets['/transcribe.html']={type:'text/html',body:await readFile('transcribe.html','utf8')};
 assets['/worlds.html']={type:'text/html',body:await readFile('worlds.html','utf8')};
 assets['/session.html']={type:'text/html',body:await readFile('session.html','utf8')};
+assets['/valley.html']={type:'text/html',body:await readFile('valley.html','utf8')};
+assets['/valley.jpg']={type:'image/jpeg',base64:true,body:await readFile('public/valley.jpg','base64')};
 assets['/artwork-pack.json']={type:'application/json',body:await readFile('public/artwork-pack.json','utf8')};
 const api=await readFile('server/artwork-api.js','utf8'),worker=await readFile('worker/index.js','utf8');
 await writeFile('dist/server/index.js',api+'\n'+(await readFile('server/arrange.js','utf8')).replace(/^import .*;$/m,'')+'\n'+(await readFile('server/producer.js','utf8')).replace(/^import .*;$/gm,'')+'\n'+(await readFile('server/compose.js','utf8')).replace(/^import .*;$/gm,'')+'\n'+worker+'\nconst EMBEDDED_ASSETS='+JSON.stringify(assets)+';\nexport default createWorker(handleArtworkRequest,EMBEDDED_ASSETS);\n');

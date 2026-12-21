@@ -195,3 +195,6 @@ dialog b{color:#e4e9db;font-weight:500}
   .studio-grid{grid-template-columns:1fr}
   .reveal-track{width:70px}
 }
+
+@media(max-width:1500px){.site-header:has(a[href="/valley.html"]) .privacy{display:none}}
+@media(min-width:741px) and (max-width:1200px){.site-header:has(a[href="/valley.html"]){height:auto;min-height:70px;padding-block:8px}.site-header:has(a[href="/valley.html"]) .header-right{gap:7px;flex-wrap:wrap}}

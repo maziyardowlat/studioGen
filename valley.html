@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Windward · Formant Living Studio</title>
+    <link rel="stylesheet" href="/src/valley.css" />
+    <script type="module" src="/src/valley.js"></script>
+  </head>
+  <body>
+    <canvas aria-label="A summer hillside overlooking a river valley"></canvas>
+    <header>
+      <a href="/"
+        ><svg viewBox="0 0 32 32">
+          <path d="M4 12v8m6-14v20m6-24v28m6-23v18m6-13v8" /></svg
+        >formant.</a
+      ><small>Living studio</small>
+      <button id="record" title="Record the screen with studio music only">
+        <i></i> Record</button
+      ><button id="library">Gallery</button
+      ><button id="full" aria-label="Immersive view">
+        <svg viewBox="0 0 24 24">
+          <path d="M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5" />
+        </svg>
+      </button>
+    </header>
+    <main>
+      <small>01 &nbsp; / &nbsp; Meadow sessions</small>
+      <h1>Windward</h1>
+      <p id="track">
+        Original score &nbsp; · &nbsp; <span id="tempo">78 BPM</span>
+      </p>
+      <div>
+        <button id="play">▶ &nbsp; Play score</button
+        ><button id="import">＋ Import song</button
+        ><button hidden id="compose">✦ Compose</button
+        ><button id="run">♫ Meadow run</button
+        ><input hidden type="file" accept="audio/*" id="file" />
+      </div>
+    </main>
+    <footer>
+      <div id="heard"></div>
+      <div id="layers"></div>
+      <output role="status">Try “add drums and turn the sky to dusk”</output>
+      <section>
+        <form>
+          <button type="button" id="live">Voice · Gemini Live</button>
+          <input
+            id="prompt"
+            autocomplete="off"
+            maxlength="400"
+            placeholder="Try “add a nylon guitar”"
+            aria-label="Studio command"
+          /><button id="send" aria-label="Apply edit">↑</button>
+        </form>
+        <nav>
+          <button id="helium" aria-pressed="false">Chat · Local</button>
+          <button id="jam">Jam with me</button
+          ><button id="instruments">＋ Sounds</button
+          ><button id="mix">Mixer</button><button id="hands">Gestures</button
+          ><button id="undo">Undo</button>
+          <select aria-label="Time of day" id="light">
+            <option value="day">Daylight</option>
+            <option value="dusk">Sunset</option>
+            <option value="night">Moonlight</option>
+          </select>
+        </nav>
+      </section>
+    </footer>
+    <canvas
+      id="trail"
+      hidden
+      aria-label="Meadow run. Tap or press space to jump."
+    ></canvas>
+    <aside id="run-ui" hidden>
+      <button id="leave">← Studio</button>
+      <strong>Meadow run</strong>
+      <span id="tally"></span>
+      <p id="hint" role="status"></p>
+    </aside>
+    <dialog>
+      <button id="close" aria-label="Close">×</button>
+      <article></article>
+    </dialog>
+  </body>
+</html>

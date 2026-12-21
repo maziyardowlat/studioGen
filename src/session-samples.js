@@ -39,15 +39,20 @@ function cachedBank(key,load) {
   return loadedBanks.get(key);
 }
 
-async function pitchedBank(ctx,name,low,high) {
+async function pitchedBank(ctx,name,low,high,stride=1) {
   const clips=readSoundfont(await (await sampleRequest(bankRoot+name+'-mp3.js')).text());
   const result=new Map();
-  for(let p=low;p<=high;p+=4) {
+  for(let p=low;p<=high;p+=4*stride) {
     await Promise.all(Array.from({length:4},async(_,i)=>{
-      const pitch=p+i;
+      const pitch=p+i*stride;
       if(pitch>high || !clips.has(pitch)) return;
-      const bytes=Uint8Array.from(atob(clips.get(pitch)),c=>c.charCodeAt(0));
-      result.set(pitch,await decodeClip(ctx,bytes.buffer));
+      try {
+        const bytes=Uint8Array.from(atob(clips.get(pitch)),c=>c.charCodeAt(0));
+        result.set(pitch,await decodeClip(ctx,bytes.buffer));
+      } catch (error) {
+        // Some GM banks have silent clips outside the instrument's register.
+        if(stride===1) throw error;
+      }
     }));
   }
   if(!result.size) throw Error('No playable notes');
@@ -60,6 +65,11 @@ async function acousticKit(ctx) {
     return [name==='hihat'?'hat':name,await decodeClip(ctx,bytes)];
   }));
   return Object.fromEntries(entries);
+}
+
+// Decode sparse roots and pitch-shift the nearest usable sample.
+export function programSamples(ctx,program) {
+  return cachedBank('gm:'+program.bank,()=>pitchedBank(ctx,program.bank,24,104,4));
 }
 
 export async function sessionSamples() {
