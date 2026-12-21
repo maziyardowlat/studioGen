@@ -1,3 +1,4 @@
+import { options, worldAccess, debitWorld } from "./world-access.js";
 import { instruments, lessonPrompt, readLessons } from "./lessons.js";
 import { mkdir, readFile, writeFile, rename } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
@@ -77,6 +78,11 @@ export async function world(
     id = url.searchParams.get("id");
   const error = (message, status) =>
     Response.json({ error: message }, { status });
+  const hosted = !!env.REQUIRE_INVITE;
+  if (request.method === "GET" && url.searchParams.has("access"))
+    return Response.json(options(env), {
+      headers: { "Cache-Control": "no-store" },
+    });
   if (!/^[a-f0-9]{64}$/.test(id)) return error("Choose a recording.", 400);
   if (
     request.method !== "GET" &&
@@ -84,27 +90,30 @@ export async function world(
       request.headers.get("origin") !== url.origin ||
       request.headers.get("content-type") !== "application/json")
   )
-    return error("Use the local studio.", 403);
+    return error("Open Windward on this server.", 403);
   const body =
     request.method === "POST" ? await request.json().catch(() => null) : null;
   let previous;
-  const path = join(folder, id + ".json");
-  try {
-    const saved = JSON.parse(await readFile(path, "utf8"));
-    if (body?.upgrade === true && !saved.plan.layout && body.instrument)
-      previous = saved;
-    else return Response.json({ ...saved, cached: true });
-  } catch (e) {
-    if (e.code !== "ENOENT")
-      return error("Could not read saved world. No request sent.", 500);
-  }
+  const path = hosted ? id : join(folder, id + ".json");
+  if (!hosted)
+    try {
+      const saved = JSON.parse(await readFile(path, "utf8"));
+      if (body?.upgrade === true && !saved.plan.art && body.instrument)
+        previous = saved;
+      else return Response.json({ ...saved, cached: true });
+    } catch (e) {
+      if (e.code !== "ENOENT")
+        return error("Could not read saved world. No request sent.", 500);
+    }
   if (request.method === "GET")
-    return Response.json({ ready: Boolean(env.GEMINI_API_KEY) });
-  if (!env.GEMINI_API_KEY)
-    return error(
-      "Set GEMINI_API_KEY in .env and restart the local studio.",
-      503,
-    );
+    return Response.json({ ready: options(env).server });
+  const access = worldAccess(request, env);
+  if (access.error) return access.error;
+  if (
+    (hosted || access.invite || request.headers.has("X-Windward-Gemini")) &&
+    body?.confirmed !== true
+  )
+    return error("Confirm generation first.", 400);
   if (!label(body?.audio, 12800100) || !label(body.direction, 400))
     return error(
       "Choose a recording up to five minutes and enter a direction.",
@@ -125,18 +134,32 @@ export async function world(
   )
     return error("Invalid listening copy.", 400);
   const duration = (wav.length - 44) / 32000;
-  if (duration < 2 || duration > 300)
-    return error("Choose 2 seconds to 5 minutes of music.", 400);
+  if (duration < 2 || duration > options(env).maxSeconds)
+    return error(
+      "Choose 2 to " + options(env).maxSeconds + " seconds of music.",
+      400,
+    );
   if (active.has(path))
     return error("Already generating this world. Reopen it shortly.", 409);
   active.set(path, true);
   try {
-    await mkdir(folder, { recursive: true, mode: 0o700 });
+    if (!hosted) await mkdir(folder, { recursive: true, mode: 0o700 });
     const prompt = lessonPrompt(
       duration,
       body.instrument ?? "Auto",
       body.direction,
     );
+    if (access.invite) {
+      try {
+        if (!(await debitWorld(access.invite, env)))
+          return error("Insufficient invite allowance. No request sent.", 429);
+      } catch {
+        return error(
+          "Could not check the invite allowance. No request sent.",
+          503,
+        );
+      }
+    }
     const res = await send(
       "https://generativelanguage.googleapis.com/v1beta/interactions",
       {
@@ -145,7 +168,7 @@ export async function world(
         signal: AbortSignal.timeout(90000),
         headers: {
           "Content-Type": "application/json",
-          "x-goog-api-key": env.GEMINI_API_KEY,
+          "x-goog-api-key": access.key,
           "Api-Revision": "2026-05-20",
         },
         body: JSON.stringify({
@@ -153,7 +176,7 @@ export async function world(
           store: false,
           generation_config: {
             thinking_level: "minimal",
-            max_output_tokens: 2048,
+            max_output_tokens: 6144,
           },
           input: [
             { type: "text", text: prompt },
@@ -163,6 +186,14 @@ export async function world(
         }),
       },
     );
+    if (
+      [400, 401, 403].includes(res.status) &&
+      request.headers.has("X-Windward-Gemini")
+    )
+      return error(
+        "Google rejected this request. Check your key and Helium access. No automatic retry.",
+        502,
+      );
     if (!res.ok)
       return error(
         "Helium returned HTTP " + res.status + ". No automatic retry.",
@@ -176,7 +207,7 @@ export async function world(
     const plan =
       readLessons(output, duration, body.instrument) ??
       (body.instrument === undefined ? readWorld(output, duration) : null);
-    if (!plan)
+    if (!plan || (body.instrument !== undefined && !plan.art))
       return error(
         "The generated world was incomplete. No automatic retry.",
         502,
@@ -187,6 +218,8 @@ export async function world(
       inputTokens: data.usage?.total_input_tokens,
       outputTokens: data.usage?.total_output_tokens,
     };
+    if (hosted)
+      return Response.json(saved, { headers: { "Cache-Control": "no-store" } });
     const tmp = path + "." + randomUUID();
     await writeFile(tmp, JSON.stringify(saved), { mode: 0o600 });
     await rename(tmp, path);

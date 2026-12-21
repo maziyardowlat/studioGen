@@ -132,3 +132,125 @@ test("lookups, cross-origin posts and invalid audio never call the provider, fai
   assert.equal((await submit(post())).status, 502);
   assert.equal(calls, 1);
 });
+
+import { illustratedShallows } from "../src/shallows.js";
+import { options } from "../server/world-access.js";
+import { readdir } from "node:fs/promises";
+
+const sharedOrigin = "https://studio.example";
+const guestKey = "test-only.gemini-credential";
+const guestCode = "example-invite-for-tests";
+function generate(headers = {}, confirmed = true) {
+  const clip = Buffer.alloc(14 * 32000 + 44);
+  wav.copy(clip, 0, 0, 44);
+  clip.writeUInt32LE(clip.length - 8, 4);
+  clip.writeUInt32LE(clip.length - 44, 40);
+  return new Request(sharedOrigin + "/api/world?id=" + id, {
+    method: "POST",
+    headers: {
+      origin: sharedOrigin,
+      "Content-Type": "application/json",
+      ...headers,
+    },
+    body: JSON.stringify({
+      confirmed,
+      audio: clip.toString("base64"),
+      instrument: "Guitar",
+      direction: "Shallows",
+    }),
+  });
+}
+function provider(calls) {
+  return async (url, init) => {
+    calls.push([url, init.headers["x-goog-api-key"], init.body]);
+    const output = {
+      ...illustratedShallows,
+      lessons: illustratedShallows.sites.map((s) => ({ ...s, place: s.name })),
+    };
+    return Response.json({
+      steps: [
+        {
+          type: "model_output",
+          content: [{ type: "text", text: JSON.stringify(output) }],
+        },
+      ],
+    });
+  };
+}
+test("hosted personal keys are explicit, forwarded only in the provider header and never cached", async (t) => {
+  const dir = await storage(t),
+    calls = [];
+  const account = { REQUIRE_INVITE: true, GEMINI_API_KEY: "test-owner" };
+  const submit = (req) => world(req, account, provider(calls), dir);
+  const credentials = { "X-Windward-Gemini": guestKey };
+  assert.equal((await submit(generate())).status, 401);
+  assert.equal((await submit(generate(credentials, false))).status, 400);
+  assert.equal(
+    (await submit(generate({ ...credentials, "X-Formant-Invite": guestCode })))
+      .status,
+    401,
+  );
+  assert.equal(
+    (
+      await submit(
+        generate({ ...credentials, origin: "https://other.example" }),
+      )
+    ).status,
+    403,
+  );
+  assert.equal(calls.length, 0);
+  const res = await submit(generate(credentials));
+  assert.equal(res.status, 200);
+  const result = await res.text();
+  assert.equal(JSON.parse(result).plan.title, "Sunlit Shallows");
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0][1], guestKey);
+  assert.ok(
+    ![result, calls[0][0], calls[0][2]].some((s) => s.includes(guestKey)),
+  );
+  assert.deepEqual(await readdir(dir), []);
+  const config = await submit(
+    new Request(sharedOrigin + "/api/world?access=1"),
+  );
+  assert.deepEqual(await config.json(), {
+    server: false,
+    invite: false,
+    debit: 0.1,
+    maxSeconds: 100,
+  });
+});
+test("only designated invites with a durable hosted allowance can spend the owner key", async (t) => {
+  const dir = await storage(t),
+    calls = [];
+  let spent = 0;
+  const account = {
+    REQUIRE_INVITE: true,
+    GEMINI_API_KEY: "test-owner",
+    INVITE_CODES: "guest:" + guestCode + ":0.10",
+  };
+  const submit = (code) =>
+    world(
+      generate({ "X-Formant-Invite": code }),
+      account,
+      provider(calls),
+      dir,
+    );
+  assert.equal(options(account).invite, false);
+  account.GEMINI_INVITE_CODES = account.INVITE_CODES;
+  assert.equal((await submit(guestCode)).status, 503);
+  account.USAGE_STORE = {
+    async add(key, n) {
+      assert.ok(!key.includes(guestCode));
+      return (spent += n);
+    },
+  };
+  assert.equal((await submit("invalid-invite")).status, 401);
+  assert.equal(spent, 0);
+  assert.equal((await submit(guestCode)).status, 200);
+  assert.equal((await submit(guestCode)).status, 429);
+  assert.equal(spent, 100);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0][1], "test-owner");
+  assert.ok(!calls[0][2].includes(guestCode));
+  assert.deepEqual(await readdir(dir), []);
+});

@@ -89,6 +89,16 @@ export function coast(g, kind, t, lit, light, level) {
     g.fillStyle = n % 2 ? light + "64" : "#07384066";
     g.fillRect(-w / 2 + 8 * Math.sin(n * 13 + t * 2), 10 + n * 3, w, 1.6);
   }
+  if (Array.isArray(kind)) {
+    // Fading broken reflection beneath the actual silhouette.
+    g.save();
+    g.globalAlpha *= 0.24;
+    g.translate(0, 6);
+    g.scale(1, -0.34);
+    paint(g, kind, 0, 0, 1, t, level);
+    g.restore();
+    paint(g, kind, 0, 0, 1, t, level);
+  }
   if (kind === "arch" || kind === "bell")
     landmark(g, kind === "arch" ? 0 : 1, t, lit);
   if (kind === "light") {
@@ -208,10 +218,38 @@ export function coastalWorld(world, plan) {
   const sites = plan.sites.map((site, i) => ({
     ...site,
     landmark:
+      site.drawing ??
       site.landmark ??
       (i === plan.sites.length - 1
         ? "light"
         : ["harbor", "reef", "arch", "bell"][i]),
   }));
   return { ...world, name: plan.title, region, plan: { ...plan, sites } };
+}
+
+// A validated drawing uses a 160×140 artboard with the waterline at y=130.
+// Compile each layer once. The cache goes away with the album or voyage.
+const paths = new WeakMap();
+export function paint(g, layers, x, y, scale, t = 0, level = 0) {
+  g.save();
+  g.translate(x, y);
+  g.scale(scale, scale);
+  for (const layer of layers) {
+    const [color, d, motion] = layer;
+    if (!paths.has(layer)) paths.set(layer, new Path2D(d));
+    g.save();
+    if (motion === "sway")
+      g.rotate(Math.sin(t * 1.3) * (0.032 + 0.038 * level));
+    if (motion === "float") g.translate(0, Math.sin(t * 2) * (3 + level * 3));
+    if (motion === "pulse") {
+      g.globalAlpha *= 0.77 + 0.18 * Math.sin(t * 3) + 0.05 * level;
+      g.shadowColor = color;
+      g.shadowBlur = 4 + level * 10;
+    }
+    g.translate(-80, -130);
+    g.fillStyle = color;
+    g.fill(paths.get(layer));
+    g.restore();
+  }
+  g.restore();
 }

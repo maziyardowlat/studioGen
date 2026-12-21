@@ -1,4 +1,4 @@
-import { coast } from "./coast.js";
+import { coast, paint } from "./coast.js";
 // A recording's pitch contour becomes the skyline, its register and pace the climate.
 export const regions = [
   {
@@ -208,7 +208,8 @@ export function panorama(world) {
   canvas.height = 900;
   const g = canvas.getContext("2d"),
     rand = random(world.seed);
-  const [sky, haze, glow, far, mid, near] = regions[world.region].palette;
+  const [sky, haze, glow, far, mid, near] =
+    world.plan?.art?.palette ?? regions[world.region].palette;
   const sun = world.plan?.light ?? glow;
   const gradient = g.createLinearGradient(0, 0, 0, 900);
   [sky, haze, haze, world.plan?.water ?? mid, near].forEach((c, i) =>
@@ -252,7 +253,12 @@ export function panorama(world) {
     heights.forEach((y, i) => g.lineTo(i * 4, y));
     g.lineTo(1600, 550);
     g.fill();
-    if (layer === 2)
+    if (world.plan?.art && layer === 2) {
+      heights.forEach((y, i) => {
+        if (i % 5 === 0)
+          paint(g, world.plan.art.grove, i * 4, y + 9, 0.13 + rand() * 0.22);
+      });
+    } else if (layer === 2)
       heights.forEach((y, i) => pine(g, i * 4, y + 6, rand() * 30, c));
   }
   if (world.plan) {
@@ -268,7 +274,8 @@ export function panorama(world) {
       const [x, y, scale] = positions[i];
       g.save();
       g.translate(x, y);
-      g.scale(scale, scale);
+      const size = world.plan.art ? scale * 0.81 : scale;
+      g.scale(size, size);
       coast(g, site.landmark, 1.7, false, sun, 0);
       g.restore();
     });
@@ -301,6 +308,11 @@ export function panorama(world) {
   }
   for (let i = 0; i < 145; i++) {
     const x = rand() * 1600;
+    if (world.plan?.art) {
+      if (Math.abs(x - 800) > 545)
+        paint(g, world.plan.art.grove, x, 930, 0.4 + rand() * 1.2);
+      continue;
+    }
     pine(
       g,
       x,
@@ -356,7 +368,7 @@ export function chart(canvas, tracks) {
     shape.closePath();
     g.save();
     g.translate(x, y);
-    const colors = regions[world.region].palette;
+    const colors = world.plan?.art?.palette ?? regions[world.region].palette;
     for (const [i, c] of [
       "#9eeede12",
       "#abe7d425",
@@ -372,7 +384,22 @@ export function chart(canvas, tracks) {
       g.restore();
     }
     for (let j = 0; j < 22; j++)
-      pine(g, rand() * 117 - 58, rand() * 66 - 33, 14 + rand() * 29, colors[5]);
+      if (world.plan?.art)
+        paint(
+          g,
+          world.plan.art.grove,
+          rand() * 117 - 58,
+          rand() * 66 - 33,
+          0.15 + rand() * 0.16,
+        );
+      else
+        pine(
+          g,
+          rand() * 117 - 58,
+          rand() * 66 - 33,
+          14 + rand() * 29,
+          colors[5],
+        );
     g.restore();
     return [x, y];
   });

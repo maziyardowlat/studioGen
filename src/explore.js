@@ -49,7 +49,9 @@ export function explore(b, world, id, title, play, edit, amber = false, plan) {
     : lagoon(world, b.detected, duration);
   const checkpoint =
     (lessons
-      ? "windward-listening-"
+      ? plan.art
+        ? "windward-illustrated-"
+        : "windward-listening-"
       : plan
         ? "windward-world-"
         : amber

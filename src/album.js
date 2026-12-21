@@ -91,7 +91,8 @@ export function album({ init, install, edit, play, report, home }) {
     const b = init();
     if (b.buffers.song !== buffer) return;
     if (current?.recordingId === id) {
-      if (plan.layout && !previous?.layout) showCover(b, sceneFor(current));
+      if (plan.layout && (!previous?.layout || !!previous.art !== !!plan.art))
+        showCover(b, sceneFor(current));
     } else if (!current && plan.layout) {
       showCover(
         b,

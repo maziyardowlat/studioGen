@@ -48,7 +48,7 @@ const server = createServer(async (req, res) => {
       }
       // INVITE_CODES is optional here: set it in .env to try the invite-code flow on localhost.
       const handler=url.pathname==='/api/world'?world:url.pathname==='/api/valley-compose'?composeValley:url.pathname==='/api/helium'?helium:url.pathname==='/api/station-token'?stationToken:url.pathname==='/api/arrange'?arrange:url.pathname==='/api/producer'?produce:url.pathname==='/api/compose'?compose:handleArtworkRequest;
-      const response=await handler(request,{GEMINI_API_KEY:process.env.GEMINI_API_KEY,OPENAI_API_KEY:process.env.OPENAI_API_KEY,INVITE_CODES:process.env.INVITE_CODES});
+      const response=await handler(request,{GEMINI_INVITE_CODES:process.env.GEMINI_INVITE_CODES,GEMINI_API_KEY:process.env.GEMINI_API_KEY,OPENAI_API_KEY:process.env.OPENAI_API_KEY,INVITE_CODES:process.env.INVITE_CODES});
       res.writeHead(response.status,Object.fromEntries(response.headers));
       for await(const chunk of response.body)res.write(chunk);
       res.end();return;

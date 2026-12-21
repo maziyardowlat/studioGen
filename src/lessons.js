@@ -28,10 +28,22 @@ const paths = {
 };
 export function lessonMap(plan, seed, duration, notes) {
   const path = paths[plan.layout] ?? paths.channel;
-  const mirror = seed % 2 ? -1 : 1;
+  const mapped =
+    plan.art &&
+    plan.sites.every(
+      (s, i) =>
+        s.at &&
+        plan.sites
+          .slice(0, i)
+          .every(
+            (other) =>
+              Math.hypot(s.at[0] - other.at[0], s.at[1] - other.at[1]) >= 260,
+          ),
+    );
+  const mirror = mapped ? 1 : seed % 2 ? -1 : 1;
   const sites = plan.sites.map((s, i) => {
-    const [x, y] = path[i];
-    const drift = 65 * (s.time / duration - 0.5);
+    const [x, y] = mapped ? s.at : path[i];
+    const drift = mapped ? 0 : 65 * (s.time / duration - 0.5);
     return {
       ...s,
       x: mirror * (x + drift),

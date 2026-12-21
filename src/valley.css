@@ -993,3 +993,92 @@ body:has(#voyage:not([hidden])) h1 {
     margin-bottom: 15px;
   }
 }
+.illustrations {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(105px, 1fr));
+  gap: 12px;
+  padding: 0;
+  list-style: none;
+  color: #bad8cf;
+  font-size: 12px;
+}
+.illustrations strong {
+  display: block;
+  color: #ffe4ab;
+  font-size: 14px;
+  margin: 6px 0 2px;
+}
+.illustrations canvas {
+  position: static;
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: 14px;
+}
+dialog:has(.illustrations) {
+  width: min(94%, 690px);
+}
+#gemini-access {
+  background: #123f44cc;
+  color: #beffef;
+}
+.gemini-picker {
+  margin: 16px 0;
+  border: 1px solid #83dbc652;
+  border-radius: 18px;
+  padding: 14px;
+  min-width: 0;
+  background: #061f2680;
+}
+.gemini-picker legend {
+  color: #a8edd8;
+  padding: 0 8px;
+  font-weight: 600;
+}
+.gemini-picker select,
+.gemini-picker input {
+  width: 100%;
+  border: 1px solid #b5e5de55;
+  border-radius: 12px;
+  font: 15px system-ui;
+  padding: 10px;
+  color: #fff;
+  background: #112e35;
+}
+.gemini-picker input {
+  margin-top: 9px;
+  text-transform: none;
+}
+.gemini-picker p,
+article:has(.gemini-picker) p {
+  font-size: 14px;
+  line-height: 1.45;
+  margin: 10px 0;
+}
+.gemini-picker p a {
+  display: block;
+  font-size: 14px;
+  letter-spacing: normal;
+  color: #b1eada;
+  margin: 8px 0 0;
+}
+.gemini-picker .forget {
+  font-size: 13px;
+  height: 32px;
+}
+@media (max-width: 920px) {
+  header {
+    flex-wrap: wrap;
+  }
+  header small {
+    display: none;
+  }
+}
+@media (max-width: 520px) {
+  header a {
+    flex-basis: 100%;
+  }
+  header button {
+    padding-inline: 8px;
+  }
+}

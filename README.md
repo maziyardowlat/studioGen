@@ -32,15 +32,19 @@ At a buoy press **E** or tap **Discover** to hear your own performance from just
 
 ### Generate a world with Helium
 
-The hosted version includes the Sunlit Shallows chart. Import the original matching video to open it. The recording stays on your device. New world generation runs locally through the studio server.
+In Windward choose **Gemini** on the hub or use the access picker inside **Generate world**. This setting applies to illustrated worlds only. Import a song or select an album track, enter an optional direction and confirm with **Generate with Helium · Paid**. One paid request sends a 16 kHz mono copy and your direction through the studio server to Google. The video stays on your device. Local recordings can be 2–300 seconds. The Vercel endpoint accepts 2–100 seconds to keep the encoded upload below its request size limit.
 
-Start the local studio with `node scripts/server.mjs` and open Windward on localhost. Import a song or select an album track, then choose **Generate world**. Add an optional direction and confirm with **Generate with Helium · Paid**. This sends a 16 kHz mono copy (2 seconds to 5 minutes) and your direction to Google once. The video stays local. Generation needs `GEMINI_API_KEY` in the server environment or local `.env`.
+- **My Gemini API key** uses your Google AI Studio key. Windward holds the key in this page’s memory and forwards it through the studio server only on generation. Use a server you trust. **Forget credential** or reload to clear it.
+- **Local studio key** uses the local server’s `GEMINI_API_KEY` when invite protection is off.
+- **Formant invite code** uses the owner’s server-side `GEMINI_API_KEY`. The owner opts in by setting `GEMINI_INVITE_CODES` in the same `name:code:dollars` format as Formant invites. Use a long random code. Reusing a code shares its existing ledger. Each submitted generation uses a fixed $0.10 of invite allowance, including failed provider calls. Google’s actual charges vary. Local usage resets at restart. Vercel requires configured KV or Upstash REST credentials for invites and never serves anonymous requests on the owner’s key.
+
+The hosted version stores generated charts in this browser. Clearing browser storage removes those charts. The included Sunlit Shallows chart opens on import of the matching recording without an API key.
 
 Choose Guitar, Piano, Other or Auto before generation. Helium chooses a coastline, climate, colors, a final visual effect and two to five musical landmarks. The listening notes and timestamps are estimates. Audio cannot establish exact fingering.
 
-The mix softens on approach. At a new landmark, an excerpt plays by itself and a note explains the sound. Press **E** or tap **Hear passage** to replay. **0.75×** lowers the pitch as it slows playback. Sail away or end the clip to resume. Older saved worlds offer a paid **Add listening landmarks** upgrade and keep the original voyage accessible.
+The mix softens on approach. At a new landmark, an excerpt plays by itself and a note explains the sound. Press **E** or tap **Hear passage** to replay. **0.75×** lowers the pitch as it slows playback. Sail away or end the clip to resume. Each new request asks Helium to draw the landmarks as layers of colored shapes, place the stops and design the island growth, drifting details and terrain colors. The cover and sailing view use the same artwork. Windward checks the coordinates and paths locally on the studio server and uses a safe route if stops are too close. The motion vocabulary is fixed to still, pulse, float and sway. Earlier local worlds offer a paid **Illustrate this world** upgrade with a separate button for replaying the previous version. The bundled Sunlit Shallows illustration opens without a paid request.
 
-Select the title and **Explore world** to replay for free. Saved plans live in the ignored `.artifacts/worlds/` folder, keyed by file contents. Keep the original file and this folder. Re-encoding produces a different ID. Older album entries use their stored audio as the ID, so reimport the original before generating if you want to share a world with direct imports.
+Select the title and **Explore world** to replay for free. On localhost, saved plans live in the ignored `.artifacts/worlds/` folder, keyed by file contents. Keep the original file and this folder. Re-encoding produces a different ID. Older album entries use their stored audio as the ID, so reimport the original before generating if you want to share a world with direct imports.
 
 ### Amber Drift Lagoon
 

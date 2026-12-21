@@ -1,4 +1,12 @@
-import { circle, shape, halo, landmark, coast, lantern } from "./coast.js";
+import {
+  paint,
+  circle,
+  shape,
+  halo,
+  landmark,
+  coast,
+  lantern,
+} from "./coast.js";
 import { regions } from "./archipelago.js";
 import { distance, radius } from "./lagoon.js";
 
@@ -17,7 +25,8 @@ function terrain(world, land, rand) {
   canvas.width = canvas.height = half * 2;
   const g = canvas.getContext("2d");
   g.translate(half, half);
-  const [sky, haze, sun, far, mid, dark] = regions[world.region].palette;
+  const [sky, haze, sun, far, mid, dark] =
+    world.plan?.art?.palette ?? regions[world.region].palette;
   const sea = g.createLinearGradient(-550, -850, 600, 900);
   sea.addColorStop(0, mid);
   sea.addColorStop(0.42, world.plan?.water ?? "#246272");
@@ -93,6 +102,11 @@ function terrain(world, land, rand) {
       g.translate(Math.cos(a) * l, Math.sin(a) * l);
       const h = rand() * 0.85 + 0.55;
       g.scale(h, h);
+      if (world.plan?.art) {
+        paint(g, world.plan.art.grove, 0, 0, 0.31);
+        g.restore();
+        continue;
+      }
       shape(g, "M0 2 L26 9 L10 -4Z", "#00142244");
       shape(
         g,
@@ -180,6 +194,7 @@ export function lagoonView(canvas, world, land, sites, piano, quest) {
     rand() * 2300 - 1150,
     rand() * 7,
   ]);
+  const drifting = sparkles.slice(0, 210);
   const trail = [];
   let firstNote = 0,
     lastTime = -1;
@@ -242,6 +257,25 @@ export function lagoonView(canvas, world, land, sites, piano, quest) {
     }
     if (lessons) {
       const light = world.plan.light;
+      if (world.plan.art) {
+        for (const [x, y, phase] of drifting) {
+          if (
+            Math.abs(p.x - x) > w / scale / 2 + 85 ||
+            Math.abs(p.y - y) > h / scale / 2 + 85
+          )
+            continue;
+          const pace = 0.3 + phase * 0.08;
+          paint(
+            g,
+            world.plan.art.drift,
+            x + Math.sin(t * pace + phase) * 52,
+            y + Math.cos(t * pace) * 25,
+            0.21 + phase * 0.023 + level * 0.07,
+            t + phase,
+            level,
+          );
+        }
+      }
       if (found.size === sites.length) {
         if (world.plan.reward === "fireflies") fireflies(g, p, t, quest);
         else if (world.plan.reward === "stars") {
@@ -294,7 +328,7 @@ export function lagoonView(canvas, world, land, sites, piano, quest) {
         g.textAlign = "center";
         g.fillStyle = ink;
         g.beginPath();
-        if (quest) g.translate(0, lessons ? -63 : -46);
+        if (quest) g.translate(0, s.drawing ? -91 : lessons ? -63 : -46);
         const width = quest ? 208 : 118;
         g.roundRect(-width / 2, -78, width, 29, 14);
         g.fill();
