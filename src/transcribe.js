@@ -1,3 +1,5 @@
+import {liveTransfer} from './live-transfer.js';
+const shareRecording=liveTransfer(stop);
 import {electricMix,cleanSamples,smoothPart} from './electric.js';
 import {parseProgression} from './band.js';
 import {timing,harmony,wav,estimateKey} from './session-engine.js';
@@ -7,11 +9,13 @@ import {spectral,neural,arrange,modes,midi,suggestCapo,rhythm,tuning} from './tr
 import {analyze,autoPlan,normalizePlan,perform,describe,tabNotes,rhythmTab,TUNINGS,RIG,FEEL,LEVELS,RHYTHMS,LEADS,DRUMS} from './heavy.js';
 import {renderRig,RATE} from './amp.js';
 import {createRolls} from './visual.js';
+import {setupDemoRecorder} from './demo-recorder.js';
 
 const el=id=>document.getElementById(id);
 const status=text=>el('status').textContent=text;
 let rhythmNotes,ctx,original,notes,bpm,groups,guitar,started,current=-1,playing=[],busy=false,revision=0;
 let heavy,plan,show,section=-1;
+const demoOutput=setupDemoRecorder(()=>ctx ||= new AudioContext());
 const rate=22050;
 const rolls=createRolls(document.getElementById('piano-roll'),document.getElementById('band-roll'));
 for(let i=1;i<=9;i++) el('capo').add(new Option(i,i));
@@ -48,7 +52,7 @@ async function decode(file){
 async function load(file){
   if(busy)return;
   busy=true;
-  stop();revision++;
+  stop();revision++;shareRecording(null);
   el('editor').hidden=el('results').hidden=true;
   for(const id of ['demo','pick','ai']) el(id).disabled=true;
   try{
@@ -57,7 +61,7 @@ async function load(file){
     status('Reading audio…');
     el('name').textContent=file?.name||'Piano study';
     original=file?await decode(file):await demo();
-    showFilm(file);
+    showFilm(file);shareRecording(file);
     const data=original.getChannelData(0);
     const analysis=timing(data,rate);
     bpm=analysis.bpm;
@@ -398,7 +402,7 @@ async function play(){
     for(const buffer of buffers){
       const src=ctx.createBufferSource(),gain=ctx.createGain();
       src.buffer=buffer;gain.gain.value=buffers.length===2?.55:1;
-      src.connect(gain).connect(ctx.destination);src.start(at,offset);playing.push(src);
+      src.connect(gain).connect(demoOutput(ctx));src.start(at,offset);playing.push(src);
     }
     const film=el('film');
     if(!film.hidden && film.src){film.currentTime=offset;film.play().catch(()=>{})}

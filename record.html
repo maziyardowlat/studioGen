@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Screen recorder · Formant</title>
+<link rel="stylesheet" href="/src/studio.css">
+<link rel="stylesheet" href="/src/practice.css">
+<style>
+main{max-width:900px}
+video{transform:none;max-height:55vh;background:#0e100f;border-radius:12px}
+#empty{padding:10vh 5%;text-align:center}
+#time{font:36px monospace;color:var(--accent)}
+#start,#save{background:var(--accent);color:#151914;padding:12px 20px;border-radius:30px}
+#start.active{background:#ffb99e}
+.tools{margin-top:20px}
+</style>
+<script type="module" src="/src/record.js"></script>
+</head>
+<body>
+<header class="site-header"><a class="brand" href="/">formant<span class="brand-period">.</span></a><a class="lab-link" href="/practice.html" target="_blank" rel="noopener">Open Practice ↗</a></header>
+<main>
+<div class="heading"><div><small>FORMANT　 /　 PRACTICE</small><h1>Screen recorder</h1></div><output id="time">00:00</output></div>
+<section class="board">
+<div id="empty"><small>READY TO RECORD</small>
+<p>Choose the Ode to Joy tab when your browser asks what to share.<br>Enable tab audio for playback. Include your mic to capture your guitar.</p></div>
+<video playsinline hidden></video>
+<div class="tools"><label><input type="checkbox" id="mic"> Include microphone</label>
+<div class="controls"><a id="save" hidden>Download video</a><button id="start">Record screen</button></div></div>
+<p id="status" role="status">Keep this tab open. Download your recording before leaving or starting another take.</p>
+</section>
+<footer>Recordings stay in this browser. Anything visible in the shared area will appear in the video.</footer>
+</main></body></html>

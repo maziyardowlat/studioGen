@@ -1,3 +1,5 @@
+import {liveTransfer} from './live-transfer.js';
+const shareRecording=liveTransfer(pause);
 import { setupStage } from './session-stage.js';
 import { setupDemoRecorder } from './demo-recorder.js';
 import { extractAAC } from './movie.js';
@@ -228,7 +230,7 @@ async function load(file) {
     const result=analyzeAudio(audio);
     takes.clear(); clearBand();
     original=tracks[0].buffer=audio;
-    stage.attach(file);
+    stage.attach(file);shareRecording(file);
     showAnalysis(result);
     $('name').textContent=file.name;
     $('seek').max=audio.duration; $('seek').value=0;

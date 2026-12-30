@@ -47,11 +47,12 @@ nav a{font:14px system-ui;letter-spacing:0}
 #band-pane[hidden],.view [hidden],.view figcaption i[hidden]{display:none}
 </style></head>
 <body><main>
-<header><a href="/">formant<span>.</span></a><nav><a href="/session.html">Session Band ↗</a></nav></header>
+<header><a href="/">formant<span>.</span></a><button id="record-demo" aria-pressed="false" aria-describedby="record-hint">Record demo</button><nav style="display:flex;flex-wrap:wrap;gap:16px"><a href="/live.html">Formant Live ↗</a><a href="/session.html">Session Band ↗</a></nav></header>
+<div class="demo-info"><span id="record-hint" role="status">Choose this tab to record the page and playback audio. No microphone.</span> <a id="demo-download" hidden></a></div>
 <h1>Transcribe<span>.</span></h1>
 <p>Turn a piano performance into guitar tab. Start with a clear solo recording.</p>
 <section id="drop">
-<div class="row"><strong id="name">Drop audio or video here</strong><button id="demo">Try piano demo</button><button id="pick" aria-controls="file">Import recording</button><input id="file" type="file" accept="audio/*,video/*,.mov,.m4a"></div>
+<div class="row"><strong id="name">Drop audio or video here</strong><button id="open-live" hidden>Open in Formant Live ↗</button><button id="demo">Try piano demo</button><button id="pick" aria-controls="file">Import recording</button><input id="file" type="file" accept="audio/*,video/*,.mov,.m4a"></div>
 <p>MOV, MP4, M4A, MP3 or WAV · 5 minutes · 300 MB</p>
 <label class="follow"><input type="checkbox" id="ai" checked>Use Basic Pitch AI on this device. Downloads the model and code on demand.</label>
 <output id="status" role="status">Audio stays here unless you choose song identification.</output>

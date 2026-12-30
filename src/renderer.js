@@ -1,3 +1,4 @@
+import { drawStation } from './station.js';
 import { clamp } from './engine.js';
 import { prepareArtwork } from './artwork.js';
 
@@ -79,10 +80,14 @@ export class Renderer {
     const vignette = c.createRadialGradient(w * .55, h * .45, h * .12, w * .5, h * .5, Math.max(w, h) * .7);
     vignette.addColorStop(0, '#061c1800'); vignette.addColorStop(1, '#05151188');
     c.fillStyle = vignette; c.fillRect(0, 0, w, h);
-    c.fillStyle = `rgba(4,10,12,${clamp(1 - s.presence, 0, .985) * .97})`; c.fillRect(0, 0, w, h); c.restore();
+    c.fillStyle = `rgba(4,10,12,${clamp(1 - s.presence, 0, s.world === 'station' ? .15 : .985) * .97})`; c.fillRect(0, 0, w, h); c.restore();
   }
   drawWorld(c, w, h, s, world, art) {
     const alpha = c.globalAlpha, t = this.motionTime, energy = clamp(s.level * this.effectsStrength, 0, 1.5), life = s.presence;
+    if (world === 'station') {
+      drawStation(c, w, h, art.base, s, this.time, energy, this.glows.forest, this.glows.cosmos);
+      return;
+    }
     const scale = Math.max(w / art.base.width, h / art.base.height) * (1.04 + energy * .035 + s.onset * .006);
     const dw = art.base.width * scale, dh = art.base.height * scale;
     const drift = Math.sin(t * .12) * w * .009 * life;

@@ -1,6 +1,7 @@
 import {compose} from '../server/compose.js';
 import { helium } from '../server/helium.js';
 import { stationToken } from '../server/station-token.js';
+import { coach } from '../server/coach.js';
 import {identify} from '../server/identify.js';
 import { arrange } from '../server/arrange.js';
 import { produce } from '../server/producer.js';
@@ -45,7 +46,7 @@ const server = createServer(async (req, res) => {
         res.writeHead(response.status,Object.fromEntries(response.headers));res.end(Buffer.from(await response.arrayBuffer()));return;
       }
       // INVITE_CODES is optional here: set it in .env to try the invite-code flow on localhost.
-      const handler=url.pathname==='/api/compose'?compose:url.pathname==='/api/helium'?helium:url.pathname==='/api/station-token'?stationToken:url.pathname==='/api/arrange'?arrange:url.pathname==='/api/producer'?produce:handleArtworkRequest;
+      const handler=url.pathname==='/api/compose'?compose:url.pathname==='/api/helium'?helium:url.pathname==='/api/station-token'?stationToken:url.pathname==='/api/coach'?coach:url.pathname==='/api/arrange'?arrange:url.pathname==='/api/producer'?produce:handleArtworkRequest;
       const response=await handler(request,{GEMINI_API_KEY:process.env.GEMINI_API_KEY,OPENAI_API_KEY:process.env.OPENAI_API_KEY,INVITE_CODES:process.env.INVITE_CODES});
       res.writeHead(response.status,Object.fromEntries(response.headers));res.end(Buffer.from(await response.arrayBuffer()));return;
     }
@@ -64,9 +65,9 @@ const server = createServer(async (req, res) => {
       let body;try{body=await readFile(resolve(root,'lab/assets',standIn[1]));}catch{res.writeHead(404);res.end('Not found');return;}
       res.writeHead(200,{'Content-Type':imageType(standIn[1]),'Cache-Control':'no-cache','X-Content-Type-Options':'nosniff'});res.end(body);return;
     }
-    if(path!=='/valley.html'&&path!=='/valley.jpg'&&path!=='/index.html'&&path!=='/transcribe.html'&&path!=='/session.html'&&path!=='/worlds.html'&&path!=='/lab.html'&&path!=='/artwork-pack.json'&&!/^\/(src|lab)\/[a-z-]+\.(js|css)$/.test(path)){res.writeHead(404);res.end('Not found');return;}
+    if(path!=='/valley.html'&&path!=='/valley.jpg'&&path!=='/station.jpg'&&path!=='/record.html'&&path!=='/practice.html'&&path!=='/live.html'&&path!=='/index.html'&&path!=='/transcribe.html'&&path!=='/session.html'&&path!=='/worlds.html'&&path!=='/lab.html'&&path!=='/artwork-pack.json'&&!/^\/(src|lab)\/[a-z-]+\.(js|css)$/.test(path)){res.writeHead(404);res.end('Not found');return;}
     res.writeHead(200, { 'Content-Type': mime[extname(path)], 'Cache-Control': 'no-cache','X-Content-Type-Options':'nosniff' });
-    res.end(await readFile(resolve(root,['/valley.jpg','/artwork-pack.json'].includes(path)?'public'+path:'.'+path)));
+    res.end(await readFile(resolve(root,['/valley.jpg','/station.jpg','/artwork-pack.json'].includes(path)?'public'+path:'.'+path)));
   } catch { if(!res.headersSent)res.writeHead(500);res.end('Request could not be completed.'); }
 });
 server.listen(Number(process.env.PORT || 5173), '127.0.0.1', () => console.log('Formant is ready at http://localhost:' + server.address().port));

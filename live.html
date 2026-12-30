@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Formant Live · Afterglow</title>
+  <link rel="stylesheet" href="/src/studio.css">
+  <link rel="stylesheet" href="/src/live.css">
+  <script type="module" src="/src/live.js"></script>
+</head>
+<body>
+<header class="site-header">
+  <a class="brand" href="/" aria-label="Back to Formant studio"><span class="brand-symbol" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>formant<span class="brand-period">.</span></a>
+  <h1>Live</h1>
+  <div class="options">
+    <button id="upload" title="Choose audio or video up to 5 minutes">Import recording</button>
+    <input id="file" type="file" accept="audio/*,video/*,.mov,.m4a" hidden>
+    <button id="motion" aria-pressed="false">Reduce motion</button>
+    <button id="sound" aria-pressed="false">Mute</button>
+    <button id="full" aria-label="Fullscreen" title="Fullscreen"><svg viewBox="0 0 24 24"><path d="M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6"/></svg></button>
+  </div>
+</header>
+<main id="live">
+  <div id="notice" role="status" hidden></div>
+  <div id="separation" hidden>
+    <button id="separate">Separate instruments</button>
+    <span id="progress" role="status"></span>
+    <button id="solo" aria-pressed="false" hidden>Solo</button>
+    <button id="restore" hidden>All on</button>
+  </div>
+  <section id="scene" aria-label="Concert stage">
+    <canvas aria-hidden="true"></canvas>
+    <div class="meta"><span id="part"></span><span id="tempo">100 BPM &nbsp; · &nbsp; 4/4</span></div>
+    <div class="prompt">
+      <div id="kind"></div>
+      <h2 id="cue" role="status"></h2>
+      <div id="beats" aria-hidden="true"><span>1</span><span>2</span><span>3</span><span>4</span></div>
+      <button id="start">▶ &nbsp; Play demo</button>
+    </div>
+    <video id="film" muted playsinline hidden></video>
+    <div id="players" role="group" aria-label="Instrument layers. Toggle sound and visuals."></div>
+  </section>
+  <section class="deck" aria-label="Playback">
+    <div class="controls">
+      <button id="play" aria-label="Play"></button>
+      <div class="title"><strong>Afterglow</strong><small>Original demo</small></div>
+      <time id="clock">0:00</time>
+      <input id="seek" aria-label="Song position" type="range" min="0" max="48" value="0" step=".01">
+      <time id="duration">0:48</time>
+      <button id="restart" aria-label="Restart song" title="Restart song"><svg viewBox="0 0 24 24"><path d="M4 10a8 8 0 1 1 1 7M4 4v6h6"/></svg></button>
+    </div>
+    <nav aria-label="Jump to song section"></nav>
+    <div id="settings" hidden>
+      <label>Cues <select id="pattern"><option value="auto">Auto mix</option><option value="clap">Clap on 2 &amp; 4</option><option value="sway">Sway</option><option value="all">Every beat</option><option value="off">Visuals only</option></select></label>
+      <label>BPM <input type="number" id="bpm" min="30" max="240" step="any"></label>
+      <button id="detect">Reset tempo</button>
+      <button id="video" hidden>Hide video</button>
+      <button id="demo">Back to demo</button>
+    </div>
+  </section>
+</main>
+</body>
+</html>

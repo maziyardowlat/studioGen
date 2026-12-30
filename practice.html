@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ode to Joy · Formant Practice</title>
+<link rel="stylesheet" href="/src/studio.css">
+<link rel="stylesheet" href="/src/practice.css">
+<script type="module" src="/src/practice.js"></script>
+</head>
+<body>
+<header class="site-header">
+  <a class="brand" href="/"><span class="brand-symbol"><i></i><i></i><i></i><i></i><i></i></span>formant<span class="brand-period">.</span></a>
+  <span class="brand-descriptor">GUITAR PRACTICE</span><a class="lab-link" href="/">← Studio</a>
+</header>
+<main>
+  <div class="heading">
+    <div><small>LESSON 01　 /　 BEETHOVEN</small><h1>Ode to Joy</h1></div>
+    <div class="controls"><a class="lab-link" href="/record.html" target="_blank" rel="noopener">● Record screen ↗</a><button id="preview">▷ Hear melody</button><button id="reset">↺ Restart</button></div>
+  </div>
+  <div class="lesson">
+    <section class="board">
+      <div class="tools"><small id="view">FRETBOARD</small><div class="controls"><button id="track" hidden>Track fingers</button><button id="align" hidden>Realign</button><button id="camera">Use camera</button></div></div>
+      <div id="frame">
+        <video playsinline muted autoplay hidden></video>
+        <svg id="neck" role="img" aria-label="Target on guitar fretboard"></svg>
+      </div>
+      <p id="guide" role="status"></p>
+    </section>
+    <section class="coach">
+      <small id="step"></small><progress value="0" aria-label="Lesson progress"></progress>
+      <div id="target"></div><strong id="position"></strong>
+      <div id="fingerCoach" hidden>
+        <small>FINGER PLACEMENT · BETA</small>
+        <p id="hint"></p>
+        <span>Estimated from video. Pressure and string contact can’t be verified.</span>
+      </div>
+      <p id="feedback" role="status"></p>
+      <div class="input-monitor">
+        <label for="input">Microphone</label>
+        <select id="input"><option value="">System default</option></select>
+        <div id="level" role="meter" aria-label="Input level" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><span></span></div>
+        <div id="signal">Mic off</div>
+      </div>
+      <button class="primary" id="mic">Start microphone</button>
+    </section>
+  </div>
+  <section class="score">
+    <div class="tools"><small>GUITAR TAB　 /　 STANDARD TUNING</small><span id="misses"></span></div>
+    <div id="tab"></div>
+  </section>
+  <section class="tutor">
+    <div><small>AI GUITAR COACH　 /　 GPT-6-LUNA</small>
+      <p id="tip" role="status">Play a wrong note to unlock a targeted drill.</p>
+      <p>Each tip sends up to 30 recent note mistakes to OpenAI and uses $0.01 of your invite allowance. No recordings are sent.</p>
+    </div>
+    <div class="options">
+      <input id="code" type="password" aria-label="Formant invite code" placeholder="Formant invite code" autocomplete="off" hidden>
+      <label><input id="auto" type="checkbox" disabled> One automatic tip after two mistakes per run</label>
+      <button id="ask" disabled>Coach me</button>
+    </div>
+  </section>
+  <footer>Play one note at a time. Mute between repeated notes. The mic checks pitch only. Camera and audio stay on this device.</footer>
+</main>
+</body></html>

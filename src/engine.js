@@ -4,6 +4,10 @@ export const WORLDS = [
   { id: 'cosmos', name: 'Dreamy cosmos', subtitle: 'Drift beyond the familiar.', accent: '#bbc9f2' },
   { id: 'city', name: 'Rainy neon city', subtitle: 'Late nights. Bright feelings.', accent: '#e4aad0' },
 ];
+// The station has fixed artwork, outside the four generatable worlds.
+export const SELECTABLE_WORLDS = [...WORLDS,
+  { id: 'station', name: 'Alien radio', subtitle: 'Midnight on the air.', accent: '#ffbb75' },
+];
 export const clamp = (x, min = 0, max = 1) => Math.min(max, Math.max(min, x));
 export const smooth = (value, target, dt, seconds) => value + (target - value) * (1 - Math.exp(-dt / seconds));
 export const emptyFeatures = () => ({ level: 0, rms: 0, brightness: 0, bass: 0, mid: 0, treble: 0, rhythm: 0, onset: 0 });
@@ -81,7 +85,7 @@ export class VisualState {
     this.lastChange = this.time;
   }
   selectWorld(world) {
-    if (!WORLDS.some(item => item.id === world)) return;
+    if (!SELECTABLE_WORLDS.some(item => item.id === world)) return;
     this.setAutomatic(false);
     if (this.nextWorld) {
       this.queuedWorld = world === this.nextWorld ? null : world;

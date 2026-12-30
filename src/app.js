@@ -1,14 +1,28 @@
-import { WORLDS, VisualState, demoFeatures, emptyFeatures, clamp } from './engine.js';
+import { SELECTABLE_WORLDS as WORLDS, VisualState, demoFeatures, emptyFeatures, clamp } from './engine.js';
 import { Microphone, microphoneError } from './audio.js';
 import { prepareAllArtwork, thumbnail } from './artwork.js';
 import { Renderer } from './renderer.js';
 import { Recorder } from './recording.js';
 import { ArtworkLibrary } from './artwork-library.js';
+import { StationDrums } from './station-drums.js';
+import { StationMotion } from './station-motion.js';
+import { stationControls } from './station-controls.js';
 import { ToneSetup } from './tone-setup.js';
 
 const $=id=>document.getElementById(id);
 const state=new VisualState(),mic=new Microphone();
+if (new URLSearchParams(location.search).get('world') === 'station') {
+  state.world = 'station';
+  state.setAutomatic(false);
+}
 let source='idle',sensitivity=1,demoTime=0,renderer,recording,library,ready=false,starting=false;
+state.station = new StationMotion();
+const drums=new StationDrums();
+let demoAudio;
+const stationPanel = stationControls(state.station,async()=>{
+  if(source!=='mic') await startMic();
+  return mic.stream;
+});
 const toneSetup=new ToneSetup(mic,()=>({source,ready,starting,recording:Boolean(recording?.active),generating:Boolean(library?.generating)}),startMic,updateControls);
 const meter=$('level-meter');for(let i=0;i<30;i++)meter.appendChild(document.createElement('i'));
 const cards=new Map();
@@ -20,12 +34,13 @@ for(let i=0;i<WORLDS.length;i++){
 
 async function startMic(){
   if(starting||!ready||library?.generating)return;
-  if(source==='mic'){if(recording?.active)recording.stop();source='idle';updateControls();await mic.stop();return;}
+  if(source==='mic'){stationPanel.disconnect();drums.stop();if(recording?.active)recording.stop();source='idle';updateControls();await mic.stop();return;}
   if(recording?.active){showError('Stop your recording before changing the audio source.');return;}
   starting=true;$('input-error').hidden=true;updateControls();
   try{
+    mic.cancelEcho=!state.automatic && (state.nextWorld||state.world)==='station';
     const success=await mic.start();
-    if(success){source='mic';demoTime=0;const track=mic.stream.getAudioTracks()[0];track.addEventListener('ended',()=>{if(source==='mic'){source='idle';recording?.stop();mic.stop();showError('Your microphone disconnected. Reconnect it and start the microphone again.');updateControls();}},{once:true});}
+    if(success){source='mic';demoTime=0;const track=mic.stream.getAudioTracks()[0];track.addEventListener('ended',()=>{if(source==='mic'){stationPanel.disconnect();source='idle';recording?.stop();mic.stop();showError('Your microphone disconnected. Reconnect it and start the microphone again.');updateControls();}},{once:true});}
   }catch(error){showError(microphoneError(error));}
   finally{starting=false;updateControls();}
 }
@@ -35,10 +50,15 @@ async function toggleDemo(){
   if(mic.response.toneLearning.capture){showError('Finish or close tone setup before changing the audio source.');return;}
   if(recording?.active){showError('Stop your recording before changing the audio source.');return;}
   if(source==='demo'){source='idle';}
-  else{await mic.stop();source='demo';demoTime=0;$('input-error').hidden=true;}
+  else{
+    stationPanel.disconnect();
+    demoAudio ||= new AudioContext({latencyHint:'interactive'});
+    await demoAudio.resume();
+    await mic.stop();source='demo';demoTime=0;$('input-error').hidden=true;}
   updateControls();
 }
 function updateControls(){
+  stationPanel.show(!state.automatic && (state.queuedWorld || state.nextWorld || state.world) === 'station');
   const micActive=source==='mic',demoActive=source==='demo';
   $('mic-button').classList.toggle('active',micActive);$('mic-button').classList.toggle('busy',starting);$('mic-button').disabled=!ready||starting||Boolean(library?.generating);
   $('mic-button').querySelector('span').textContent=starting?'Connecting…':micActive?'Stop microphone':'Start microphone';
@@ -49,19 +69,19 @@ function updateControls(){
   $('auto-toggle').setAttribute('aria-checked',String(state.automatic));
   $('mode-description').textContent=state.automatic?'Changes follow playing character, even at quiet volume.':'World locked. Enable Auto here or on the stage to resume changes.';
   $('stage-mode').textContent=state.automatic?'AUTO WORLDS':'LOCKED · Enable Auto';$('stage-mode').classList.toggle('locked',!state.automatic);$('stage-mode').setAttribute('aria-pressed',String(state.automatic));$('stage-mode').setAttribute('aria-label',state.automatic?'Automatic worlds enabled; click to lock this world':'World locked; enable automatic world changes');
-  $('worlds-mode').textContent=state.automatic?'FOUR WORLDS. ENDLESS POSSIBILITIES.':'MANUAL MODE · YOUR WORLD, YOUR WAY';
+  $('worlds-mode').textContent=state.automatic?'FIVE WORLDS. ENDLESS POSSIBILITIES.':'MANUAL MODE · YOUR WORLD, YOUR WAY';
   $('fullscreen-mic').textContent=micActive?'Stop microphone':'Start microphone';$('fullscreen-mic').disabled=starting||!ready||Boolean(library?.generating);
   $('fullscreen-demo').textContent=demoActive?'Stop demo':'Play demo';$('fullscreen-demo').disabled=starting||!ready||Boolean(library?.generating)||Boolean(mic.response.toneLearning.capture);
   $('fullscreen-auto').textContent=state.automatic?'Auto: on':'Auto: off';
   $('fullscreen-world').value=state.automatic?'auto':state.queuedWorld||state.nextWorld||state.world;
-  $('stage-center').classList.toggle('hidden',source!=='idle'||state.everPlayed);
+  $('stage-center').classList.toggle('hidden',source!=='idle'||state.everPlayed||(state.queuedWorld||state.nextWorld||state.world)==='station');
   updateWorld();
 }
 function updateWorld(){
   const displayed=state.nextWorld&&state.transition>.5?state.nextWorld:state.world;
   const world=WORLDS.find(world=>world.id===displayed);
   const generated=renderer?.artwork[displayed]?.generated;
-  document.querySelector('.artwork-note').innerHTML=generated?'✧ Prepared AI artwork <span>·</span> OpenAI':'<svg viewBox="0 0 24 24"><path d="m4 17 4-5 4 3 4-8 4 10M4 5h16v14H4Z"/></svg> Procedural artwork study <span>·</span> 01';
+  document.querySelector('.artwork-note').innerHTML=displayed==='station'?'✧ Alien radio <span>·</span> Night shift':generated?'✧ Prepared AI artwork <span>·</span> OpenAI':'<svg viewBox="0 0 24 24"><path d="m4 17 4-5 4 3 4-8 4 10M4 5h16v14H4Z"/></svg> Procedural artwork study <span>·</span> 01';
   $('scene-name').textContent=state.nextWorld?`${WORLDS.find(w=>w.id===state.world).name} → ${WORLDS.find(w=>w.id===state.nextWorld).name}`.toUpperCase():world.name.toUpperCase();
   for(const [id,card] of cards)card.setAttribute('aria-pressed',String(id===(state.queuedWorld||state.nextWorld||state.world)));
 }
@@ -86,22 +106,33 @@ for(const dialog of document.querySelectorAll('dialog')){dialog.querySelector('.
 $('help-button').addEventListener('click',()=>$('help-dialog').showModal());$('help-done').addEventListener('click',()=>$('help-dialog').close());
 
 updateControls();
+const station=new Image();
+station.src='/station.jpg';
 const artwork=await prepareAllArtwork(count=>{$('assets-status').textContent=`Preparing worlds · ${count} / 4`});
-for(const world of WORLDS)cards.get(world.id).querySelector('img').src=thumbnail(artwork[world.id]);
+await station.decode();
+artwork.station={base:station};
 const portraitArtwork=await prepareAllArtwork(count=>{$('assets-status').textContent=`Preparing portrait scenes · ${count} / 4`},900,1600);
+portraitArtwork.station=artwork.station;
 renderer=new Renderer($('visual-canvas'),artwork,portraitArtwork);
-library=new ArtworkLibrary(renderer,()=>source==='idle'&&!starting&&!recording?.active,()=>{for(const world of WORLDS)cards.get(world.id).querySelector('img').src=thumbnail(renderer.artwork[world.id]);updateControls();});
+library=new ArtworkLibrary(renderer,()=>source==='idle'&&!starting&&!recording?.active,()=>{for(const world of WORLDS)cards.get(world.id).querySelector('img').src=world.id==='station'?station.src:thumbnail(renderer.artwork[world.id]);updateControls();});
 await library.restore();ready=true;
 recording=new Recorder(renderer,mic,()=>source);updateControls();
-$('assets-status').textContent='All four worlds ready';
+$('assets-status').textContent='All five worlds ready';
 let last=performance.now(),lastUI=0;
 function frame(now){
   const dt=Math.min((now-last)/1000,.1);last=now;
   let features=emptyFeatures();
   if(source==='mic')features=mic.read(sensitivity);
   if(source==='demo'){demoTime+=dt;features=demoFeatures(demoTime);features.level=clamp(features.level*sensitivity);if(demoTime>=60){source='idle';recording?.stop();updateControls();}}
-  state.update(features,dt,source!=='idle');renderer.render(state,dt,recording?.active?recording.canvas:null);
+  state.update(features,dt,source!=='idle');
+  if (state.world==='station'||state.nextWorld==='station') state.station.update(dt,state,features);
+  const inRoom=!state.automatic && (state.queuedWorld||state.nextWorld||state.world)==='station';
+  const drumContext=source==='mic'?mic.context:source==='demo'?demoAudio:null;
+  drums.update(inRoom && !document.hidden ? drumContext : null,state.station,features,state.time);
+  renderer.render(state,dt,recording?.active?recording.canvas:null);
   if(now-lastUI>80){
+    const period=drums.tracker.period;
+    if(inRoom) $('drum-status').textContent=!state.station.target.drummer?'Select Drummer to join in':!drumContext?'Start microphone or demo':period?'Following · '+Math.round(60/period)+' BPM':'Play a few steady beats…';
     lastUI=now;const bars=Math.round(state.level*30);Array.from(meter.children).forEach((bar,i)=>{bar.classList.toggle('lit',i<bars);bar.classList.toggle('peak',i>25);});meter.setAttribute('aria-valuenow',String(Math.round(state.level*100)));
     $('level-value').textContent=source==='idle'?'— dB':features.rms>.0001?`${Math.round(20*Math.log10(features.rms))} dB`:'−∞ dB';
     const listening=source==='mic';$('listening-dot').parentElement.classList.toggle('active',source!=='idle');
@@ -115,9 +146,9 @@ function frame(now){
     const expanded=!!document.fullscreenElement||$('performance').classList.contains('theater-mode');
     $('stage-live').classList.toggle('active',source!=='idle');$('stage-live').innerHTML=`<span></span>${source==='mic'?(tuning?(room.phase==='noise'?'STAY QUIET':'PLAY NORMALLY')+' · '+room.seconds+'s':'LISTENING · '+character.toUpperCase())+(expanded?' · '+$('level-value').textContent:''):source==='demo'?'DEMO · '+Math.floor(demoTime).toString().padStart(2,'0')+'/60':'PREVIEW'}`;
     $('demo-progress').firstElementChild.style.width=`${demoTime/60*100}%`;updateWorld();recording?.updateTimer();toneSetup.update();
-    $('assets-status').textContent=source!=='idle'&&renderer.fps?`All four worlds ready · ${renderer.fps} fps`:'All four worlds ready';
+    $('assets-status').textContent=source!=='idle'&&renderer.fps?`All five worlds ready · ${renderer.fps} fps`:'All five worlds ready';
   }
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
-window.addEventListener('pagehide',()=>{recording?.dispose();mic.stop();});
+window.addEventListener('pagehide',()=>{drums.stop();demoAudio?.close();recording?.dispose();mic.stop();});

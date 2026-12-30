@@ -52,7 +52,7 @@ export function setupDemoRecorder(getContext) {
       const video=screen.getVideoTracks()[0];
       if(!video || video.readyState==='ended')return finish('Sharing ended before recording started.');
       if(video.getSettings().displaySurface && video.getSettings().displaySurface!=='browser')
-        return finish('Choose the Session Band tab to record the page.');
+        return finish('Choose this tab to record the page.');
       audio=ctx.createMediaStreamDestination();
       output(ctx).connect(audio);
       const stream=new MediaStream([video,...audio.stream.getAudioTracks()]);
@@ -85,7 +85,7 @@ export function setupDemoRecorder(getContext) {
       timer=setInterval(tickDemo,500);
       button.disabled=false;
       button.ariaPressed='true';
-      hint.textContent='Recording the shared tab and session mix. Stay on this page until you stop.';
+      hint.textContent='Recording the shared tab and playback audio. Stay on this page until you stop.';
     } catch(error){
       finish(error.name==='NotAllowedError'?'Sharing cancelled or blocked. Choose this tab to record.':'Couldn’t start recording. Try Chrome on localhost or HTTPS.');
     }

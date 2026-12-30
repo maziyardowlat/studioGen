@@ -196,5 +196,17 @@ dialog b{color:#e4e9db;font-weight:500}
   .reveal-track{width:70px}
 }
 
+@media(max-width:1200px){.site-header .privacy{display:none}}
+@media(max-width:740px){
+  .site-header{height:auto;flex-wrap:wrap;gap:12px;padding:14px 16px}
+  .header-right{gap:6px;flex-wrap:wrap;margin:0}
+  .lab-link{font-size:11px;padding:7px 9px}
+}
+@media(min-width:741px) and (max-width:1100px){
+  .site-header{padding:0 16px;gap:12px}
+  .site-header .brand-descriptor{display:none}
+  .header-right{gap:8px;flex-wrap:wrap}
+  .lab-link{padding:7px 10px}
+}
 @media(max-width:1500px){.site-header:has(a[href="/valley.html"]) .privacy{display:none}}
 @media(min-width:741px) and (max-width:1200px){.site-header:has(a[href="/valley.html"]){height:auto;min-height:70px;padding-block:8px}.site-header:has(a[href="/valley.html"]) .header-right{gap:7px;flex-wrap:wrap}}
